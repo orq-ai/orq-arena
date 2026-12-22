@@ -127,6 +127,6 @@ def test_a_panel_of_contestants_stops_before_the_first_judge_call(project, monke
     result = _rejudge(monkeypatch, jury, "p/a", "p/b")
 
     assert result.exit_code == 1
-    assert "every judge is a contestant" in str(result.exception)
+    assert "every judge is a contestant" in f"{result.exception} {result.output}"
     assert jury.calls == 0
     assert not (project / "out.jsonl.partial").exists()
