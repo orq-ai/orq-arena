@@ -655,7 +655,10 @@ async def run_tournament(
             *(_run_match(i, w_a, w_b, slices[i - 1]) for i, (w_a, w_b) in enumerate(schedule, 1))
         )
 
-    report = _final_report(cfg, all_records, outcomes, names, preflight=preflight)
+    # Seconds of bootstrap on a big run. Off the event loop, or the TUI freezes.
+    report = await asyncio.to_thread(
+        _final_report, cfg, all_records, outcomes, names, preflight=preflight
+    )
     _write_manifest(
         manifest_path,
         cfg=cfg,
