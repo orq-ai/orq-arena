@@ -115,18 +115,39 @@ def _quiet_logs() -> None:
 
 
 def _load_dotenv() -> None:
-    """Read KEY=VALUE lines from ./.env into the env (never overriding it)."""
+    """Read orq-arena's own variables from ./.env into the env (never overriding it).
+
+    The file belongs to whatever directory the command runs in, which may not be
+    the user's. So it cannot say where a key from the shell gets sent:
+    ORQ_BASE_URL counts only when the same file supplies the key. Everything else
+    is ignored, since HTTPS_PROXY and SSL_CERT_FILE could redirect it just as well.
+    """
     import os
     from pathlib import Path
+
+    from .config import ORQ_API_KEY_ENV
 
     env = Path(".env")
     if not env.is_file():
         return
+    found: dict[str, str] = {}
     for line in env.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+            found.setdefault(key.strip(), value.strip().strip("'\""))
+
+    own_key = bool(found.get(ORQ_API_KEY_ENV)) and ORQ_API_KEY_ENV not in os.environ
+    if found.get("ORQ_BASE_URL") and "ORQ_BASE_URL" not in os.environ and not own_key:
+        del found["ORQ_BASE_URL"]
+        click.echo(
+            "  ⚠ ignoring ORQ_BASE_URL from ./.env: it only applies to an ORQ_API_KEY set in "
+            "the same file. Export ORQ_BASE_URL in your shell to use it.",
+            err=True,
+        )
+    for name in (ORQ_API_KEY_ENV, "ORQ_BASE_URL", "ORQ_ARENA_THEME"):
+        if name in found:
+            os.environ.setdefault(name, found[name])
 
 
 @click.group(

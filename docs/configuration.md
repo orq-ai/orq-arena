@@ -27,7 +27,7 @@ cp .env.example .env
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ORQ_API_KEY` | Required for live runs | (none) | The only secret orq-arena needs. Every candidate, judge, and preflight-probe call goes through the orq.ai router gateway with this one key; the run fails up front with `ORQ_API_KEY is not set.` followed by `orq api-keys create --name orq-arena`, preceded by `orq auth login` when the CLI is not already logged in. A key that is set but rejected by the router is caught by the preflight credential probe, before the run spends anything. Create one in your workspace settings, as [`.env.example`](https://github.com/orq-ai/orq-arena/blob/master/.env.example) points to, or per the [API keys guide](https://docs.orq.ai/docs/ai-studio/organization/api-keys). |
-| `ORQ_BASE_URL` | No | `https://my.orq.ai` | Points completions, the credential probe **and** the model/price catalog at a different orq.ai host (staging, a proxy). Honoured only while `gateway.base_url` names the orq router (the default, or its older spelling `https://api.orq.ai/v3/router`): setting any other URL in the YAML is a bring-your-own-endpoint opt-out that wins outright, so the run can never be split between two hosts. Not read from `.env.example`; export it yourself when you need it. |
+| `ORQ_BASE_URL` | No | `https://my.orq.ai` | Points completions, the credential probe **and** the model/price catalog at a different orq.ai host (staging, a proxy). Honoured only while `gateway.base_url` names the orq router (the default, or its older spelling `https://api.orq.ai/v3/router`): setting any other URL in the YAML is a bring-your-own-endpoint opt-out that wins outright, so the run can never be split between two hosts. Export it yourself when you need it, or set it in `.env` next to the key it belongs to (see [`.env` loading](#env-loading)). |
 | `ORQ_ARENA_THEME` | No | `orq-arena` | Colour theme of the live TUI (`--tui`). The other built-in theme is `crt-neon`; it is also reachable from the TUI's command palette. |
 | `CI` | No | (unset) | When set to any non-empty value, `run --open` and `annotate` never open a browser tab (`annotate --serve` still opens its local URL). They already skip it when stdout is not a terminal. |
 
@@ -42,9 +42,17 @@ Notes:
 ### `.env` loading
 
 Every CLI invocation reads `./.env` once before any subcommand runs. It parses `KEY=VALUE`
-lines (skipping blanks and `#` comments, stripping surrounding quotes) and loads them with
-`os.environ.setdefault`, so **the real shell environment always wins**; `.env` only fills in
-what the shell hasn't set. A missing `.env` is silently fine.
+lines (skipping blanks and `#` comments, stripping surrounding quotes). **The real shell
+environment always wins**; `.env` only fills in what the shell hasn't set. A missing `.env` is
+silently fine.
+
+Only three variables are read from the file; anything else in it is ignored:
+
+- `ORQ_API_KEY` and `ORQ_ARENA_THEME`.
+- `ORQ_BASE_URL`, but only when the `ORQ_API_KEY` in use comes from the same file. Otherwise it
+  is ignored with a warning. This stops a `.env` in a folder you did not write from sending the
+  key in your shell to another host. To combine a key from your shell with another host, export
+  both.
 
 `.env` is git-ignored; `.env.example` is the committed template with `ORQ_API_KEY=` blank.
 

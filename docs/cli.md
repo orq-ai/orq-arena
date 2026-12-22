@@ -61,7 +61,8 @@ A few things apply across every subcommand and are only documented once, here:
 - **`.env` loading**: every invocation reads `./.env` from the current directory before
   doing anything else. **A variable already set in your shell always wins over `.env`.**
   `ORQ_API_KEY` is the only variable you have to set; `ORQ_BASE_URL` is read too, to point
-  a run at a non-production orq.ai host. It only applies while `gateway.base_url` is the orq.ai
+  a run at a non-production orq.ai host, but from `.env` only when the key comes from the same
+  file. It only applies while `gateway.base_url` is the orq.ai
   router; any other `base_url` is used as written. Details (quoting, comments,
   missing-file handling): [configuration.md](configuration.md#environment-variables).
 - **Config validation is all-or-nothing**: the *entire* `--config` file
