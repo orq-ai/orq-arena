@@ -75,6 +75,31 @@ def _load_config(path: str):
         raise click.ClickException(_config_error(path, exc)) from None
 
 
+def _warn_key_leaves_orq(cfg, config_path: str) -> None:
+    """Say where the key goes when a YAML nobody named sends it off orq.ai.
+
+    `rejudge` and `refresh-catalog` read ./orq_arena.yaml by default, so in
+    someone else's folder its ``gateway.base_url`` picks the host. Setting it is a
+    supported choice, hence a warning; passing --config is making that choice.
+    """
+    import os
+
+    from click.core import ParameterSource
+
+    from .config import ORQ_API_KEY_ENV, is_orq_router
+
+    source = click.get_current_context().get_parameter_source("config_path")
+    if (
+        source != ParameterSource.COMMANDLINE
+        and os.environ.get(ORQ_API_KEY_ENV)
+        and not is_orq_router(cfg.gateway.base_url)
+    ):
+        click.echo(
+            f"  ⚠ {config_path} sends {ORQ_API_KEY_ENV} to {cfg.gateway.base_url}, not to orq.ai",
+            err=True,
+        )
+
+
 def _check_credential(cfg) -> None:
     """Refuse a key the router rejects, before the command spends anything.
 
@@ -647,6 +672,7 @@ def rejudge(
     )
 
     cfg = _load_config(config_path)
+    _warn_key_leaves_orq(cfg, config_path)
     api = judge_api or cfg.judge_api
     catalog, _ = asyncio.run(
         fetch_catalog_covering(cfg.gateway, [*judges, *cfg.replacement_judges])
@@ -859,6 +885,7 @@ def refresh_models(config_path: str, show: bool) -> None:
     from .providers.models_list import CACHE_FILE, fetch_chat_models
 
     cfg = _load_config(config_path)
+    _warn_key_leaves_orq(cfg, config_path)
     ml = asyncio.run(fetch_chat_models(cfg.gateway, force_refresh=True))
     age = _time.time() - ml.fetched_at
     click.echo(
