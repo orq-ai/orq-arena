@@ -434,7 +434,7 @@ def test_the_preflight_says_which_models_it_renamed(tmp_path, monkeypatch):
 
     cfg = {
         "candidates": [{"model_id": "openai/gpt-oss-120b"}, {"model_id": "groq/gpt-oss-120b"}],
-        "judges": ["anthropic/claude-haiku-4-5-20251001"],
+        "judges": ["anthropic/claude-haiku-4-5-20251001", "google/gemini-3.5-flash-lite"],
         "preflight": {"thinking_probe": False},
     }
     (tmp_path / "c.yaml").write_text(json.dumps(cfg), encoding="utf-8")
