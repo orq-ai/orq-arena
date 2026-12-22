@@ -462,7 +462,13 @@ orq-arena rejudge --compare REPORT_JSON [--compare REPORT_JSON ...]
 - **`--output`** writes one JSONL row per judgeable round (skipped rounds are left out) with
   `judge_votes`, `majority_verdict`, `winner`, the judge token counts, `judge_cost_usd` and
   `judge_ms` replaced by the new panel's; every other field (prompt, both responses,
-  candidate tokens and timings) is copied through unchanged.
+  candidate tokens and timings) is copied through unchanged. While the command runs, each
+  round is appended to `<output>.partial` as it is judged. A finished run replaces `--output`
+  with the complete file; an interrupted one leaves the partial file, says where it is, and
+  does not touch `--output`. The next rejudge to the same `--output` overwrites it.
+- **A jury that raises voids its own round only**, the same rule as a live run. The row gets
+  `winner: "void"` and the reason in `error`, the round counts as undecided, and a warning
+  says how many rounds were voided.
 - **`--report-json`** writes the fields below. `decisive` counts the rounds the new panel
   decided (ties included). When it is `0`, `spearman` and `new_ranking` are `null`, so
   `--compare` never scores a dead panel.
