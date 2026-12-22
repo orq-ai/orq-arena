@@ -270,8 +270,8 @@ M1 round 3: A
 M1 gpt-5.4-mini beats gemini-3.1-pro-preview
 match 1/28 done
 M2 round 1: A
-… (one line per judged round; A/B are the round's seat labels; an
-inconclusive round redraws a prompt, so round numbers can repeat)
+… (one line per judged round; A/B are the round's seat labels; a tie or
+inconclusive round uses up its prompt but not its number, so round numbers can repeat)
 M2 gpt-5.4 beats deepseek-chat
 match 2/28 done
 M3 🤝 draw

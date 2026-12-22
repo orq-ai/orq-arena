@@ -256,7 +256,7 @@ report page → examples/quickstart/battles.report.html
 
     A real recorded run is committed at
     [`examples/quickstart/`](https://github.com/orq-ai/orq-arena/tree/master/examples/quickstart).
-    Regenerate its report with no key and no network:
+    Regenerate its report with no key and no model calls:
     `orq-arena report examples/quickstart/battles.jsonl`.
 
 ---
