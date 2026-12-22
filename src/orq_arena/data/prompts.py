@@ -14,13 +14,13 @@ the datapoint's ``inputs``.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from ..config import ORQ_API_KEY_ENV
+from ..errors import MissingKeyError, UserError, parse_object, read_text
 
 
 @dataclass(frozen=True)
@@ -35,21 +35,18 @@ def load_prompts(path: str | Path) -> list[PromptItem]:
     """Return the prompts in file (or dataset) order."""
     if str(path).startswith("orq:"):
         return _load_orq_dataset(str(path)[len("orq:") :])
-    p = Path(path)
     out: list[PromptItem] = []
-    with p.open(encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            text = row.get("prompt") or row.get("text")
-            if not text:
-                continue
-            meta = {k: v for k, v in row.items() if k not in ("prompt", "text", "category")}
-            out.append(
-                PromptItem(text=text, category=row.get("category") or "general", metadata=meta)
-            )
+    for n, line in enumerate(read_text(path).split("\n"), 1):
+        if not line.strip():
+            continue
+        row = parse_object(line, f"{path}:{n}")
+        text = row.get("prompt") or row.get("text")
+        if not text:
+            continue
+        meta = {k: v for k, v in row.items() if k not in ("prompt", "text", "category")}
+        out.append(PromptItem(text=text, category=row.get("category") or "general", metadata=meta))
+    if not out:
+        raise UserError(f'{path} has no prompts; each line needs a "prompt" key')
     return out
 
 
@@ -125,7 +122,7 @@ def _load_orq_dataset(dataset_id: str) -> list[PromptItem]:
 
     api_key = os.environ.get(ORQ_API_KEY_ENV, "")
     if not api_key:
-        raise RuntimeError(
+        raise MissingKeyError(
             f"{ORQ_API_KEY_ENV} is not set; it is needed to fetch dataset {dataset_id!r}."
         )
     out: list[PromptItem] = []
@@ -150,7 +147,7 @@ def _load_orq_dataset(dataset_id: str) -> list[PromptItem]:
                 break
             after = rows[-1].id
     if not out:
-        raise ValueError(
+        raise UserError(
             f"dataset {dataset_id!r} yielded no usable prompts "
             f"({skipped} datapoint(s) without a user message)"
         )

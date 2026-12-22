@@ -297,7 +297,7 @@ Settings that cause a hard failure (config load or first live call) if absent or
 - Any `candidates[].reasoning.thinking.budget_tokens` must be strictly less than that candidate's
   effective `max_tokens` (own override or `gateway.candidate_max_tokens`), or config loading fails.
 - `ORQ_API_KEY` must be set in the real environment,
-  not required to *load* the YAML, but the gateway raises `RuntimeError` the moment any live
+  not required to *load* the YAML, but the command stops with an error the moment any live
   call is attempted (`orq-arena run`, `rejudge`). Not needed for `orq-arena pool`, `report`,
   `annotate`, `anchor`, or `refresh-catalog`.
 - At least one configured judge must not be a contestant in a given match, or that match raises

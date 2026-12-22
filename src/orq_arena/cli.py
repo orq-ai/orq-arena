@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import click
+import yaml
 from loguru import logger
 from pydantic import ValidationError
 
 from .config import load_config
 from .data.prompts import load_prompts
+from .errors import UserError
 
 DEFAULT_CONFIG = "orq_arena.yaml"
 DEFAULT_PROMPTS = "prompts/starter.jsonl"
@@ -73,6 +75,8 @@ def _load_config(path: str):
         ) from None
     except ValidationError as exc:
         raise click.ClickException(_config_error(path, exc)) from None
+    except yaml.YAMLError as exc:
+        raise click.ClickException(f"{path} is not valid YAML: {exc}") from None
 
 
 def _check_credential(cfg) -> None:
@@ -129,9 +133,20 @@ def _load_dotenv() -> None:
             os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
+class _Cli(click.Group):
+    """Prints a mistake the user can fix as one line, whichever command hit it."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except UserError as exc:
+            raise click.ClickException(str(exc)) from exc
+
+
 @click.group(
+    cls=_Cli,
     epilog="Docs: https://github.com/orq-ai/orq-arena/tree/master/docs · "
-    "Issues: https://github.com/orq-ai/orq-arena/issues"
+    "Issues: https://github.com/orq-ai/orq-arena/issues",
 )
 @click.version_option(package_name="orq-arena")
 def cli() -> None:
@@ -746,10 +761,9 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
     import asyncio
     from pathlib import Path
 
-    import yaml
     from click.core import ParameterSource
 
-    from .data.schemas import BattleRecord
+    from .data.schemas import load_records
     from .report import build_report_html, report_path_for
     from .tournament.driver import (
         IdentitySource,
@@ -762,11 +776,7 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
     log = Path(log_path)
     if not log.exists():
         raise click.ClickException(f"{log_path} not found")
-    records = [
-        BattleRecord.model_validate_json(line)
-        for line in log.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    records = load_records(log)
     if not records:
         raise click.ClickException(f"no rounds in {log_path}")
     manifest = read_manifest(log)
