@@ -115,7 +115,7 @@ class RunPlanScreen(Screen):
                     classes="warn",
                 )
             for line in p.get("probe_lines") or []:
-                yield Static(line, classes="warn")
+                yield Static(line, classes="warn", markup=False)
 
             cfg = getattr(self.app, "cfg", None)
             seats = (

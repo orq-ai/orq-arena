@@ -54,7 +54,7 @@ class LeaderboardScreen(Screen):
         r = self._report
         with VerticalScroll():
             yield Static("Final Results", id="title")
-            yield Static(f"🏆 Leaderboard king: {self._champion}", id="champion")
+            yield Static(f"🏆 Leaderboard king: {self._champion}", id="champion", markup=False)
 
             agreement = r.get("mean_agreement")
             if agreement is not None and agreement < 0.6:
@@ -133,7 +133,10 @@ class LeaderboardScreen(Screen):
                 yield DataTable(id="grid")
 
             yield Static(
-                f"battle log → {self._log_path}   ·   manifest → *.run.json", id="log-path"
+                # A failed run puts its error message here, so not markup.
+                f"battle log → {self._log_path}   ·   manifest → *.run.json",
+                id="log-path",
+                markup=False,
             )
             yield Static("ENTER exit · B battle browser · s screenshot", id="hint")
 

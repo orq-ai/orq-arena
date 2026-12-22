@@ -28,6 +28,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 from rich.table import Table
+from rich.text import Text
 
 from .config import ArenaConfig
 from .data.prompts import PromptItem
@@ -145,6 +146,12 @@ def _match_line(ev: MatchResolved) -> str:
     return f"[dim]{ev.match_id}[/dim] {ev.winner} beats {ev.loser}"
 
 
+def _void_line(ev: RoundVoided) -> Text:
+    # Text, not markup: the reason quotes whatever the provider sent back, and a
+    # "[/INST]" in it is a closing tag that would kill the printer.
+    return Text(f"{ev.match_id} round void, {ev.reason}", style="yellow")
+
+
 async def consume_events(
     events: asyncio.Queue,
     *,
@@ -179,7 +186,7 @@ async def consume_events(
             elif isinstance(ev, MatchResolved):
                 err_console.print(_match_line(ev))
             elif isinstance(ev, RoundVoided):
-                err_console.print(f"[yellow]{ev.match_id} round void, {ev.reason}[/yellow]")
+                err_console.print(_void_line(ev))
             elif isinstance(ev, StandingsUpdated):
                 err_console.print(f"[dim]match {ev.matches_done}/{ev.matches_total} done[/dim]")
             elif isinstance(ev, TournamentEnded):
@@ -203,9 +210,7 @@ async def consume_events(
                     progress.advance(task, 1)
                 elif isinstance(ev, RoundVoided):
                     progress.advance(task, 1)
-                    progress.console.print(
-                        f"[yellow]{ev.match_id} round void, {ev.reason}[/yellow]"
-                    )
+                    progress.console.print(_void_line(ev))
                 elif isinstance(ev, MatchResolved):
                     progress.console.print(_match_line(ev))
                 elif isinstance(ev, StandingsUpdated):

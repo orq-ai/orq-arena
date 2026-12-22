@@ -11,7 +11,7 @@ from __future__ import annotations
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, VerticalScroll
-from textual.markup import escape
+from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import Static
 
@@ -83,11 +83,15 @@ class BattleBrowserScreen(Screen):
             f"[b]ROUND {self._idx + 1}/{len(self._records)}[/b]   "
             f"[dim]{r.match_id} · round {r.round_number} · category {r.prompt_category or '-'}[/dim]"
         )
-        self._prompt.update(f"[b]PROMPT[/b]\n{escape(r.prompt_text[:600])}")
+        # Recorded text goes in as variables. textual's escape() lets some of it
+        # through as tags ('[/', '[foo="'), which raises.
+        self._prompt.update(
+            Content.from_markup("[b]PROMPT[/b]\n$prompt", prompt=r.prompt_text[:600])
+        )
         self._resp_a.update(f"A · {r.model_a}\n\n{r.response_a[:1500]}")
         self._resp_b.update(f"B · {r.model_b}\n\n{r.response_b[:1500]}")
 
-        lines = ["[b]THE JURY[/b]"]
+        lines = [Content.from_markup("[b]THE JURY[/b]")]
         for v in r.judge_votes:
             name = self._labels[str(v.get("model", "?"))]
             vote = v.get("vote")
@@ -105,23 +109,30 @@ class BattleBrowserScreen(Screen):
                 detail = ""
                 reason = str(v.get("explanation") or "")[:220]
             lines.append(
-                f"  [b {color}]{escape(name)} → {vote or 'abstain'}[/]{detail}{badge}"
-                + (f"\n    [dim]{escape(reason)}[/dim]" if reason else "")
+                Content.from_markup(
+                    f"  [b {color}]$name → {vote or 'abstain'}[/]{detail}{badge}"
+                    + ("\n    [dim]$reason[/dim]" if reason else ""),
+                    name=name,
+                    reason=reason,
+                )
             )
-        self._judges.update("\n".join(lines))
+        self._judges.update(Content("\n").join(lines))
 
         if r.error:
-            outcome = f"[yellow]⚠ round void, {escape(r.error[:160])}[/yellow]"
+            outcome = Content.from_markup(
+                "[yellow]⚠ round void, $error[/yellow]", error=r.error[:160]
+            )
         else:
-            outcome = (
-                f"verdict [b]{r.majority_verdict}[/b] → winner [b]{escape(r.winner)}[/b]"
+            outcome = Content.from_markup(
+                f"verdict [b]{r.majority_verdict}[/b] → winner [b]$winner[/b]"
                 f"   [dim]tokens {r.tokens_a_out}/{r.tokens_b_out}"
                 + (
                     f" · 🧠 {r.tokens_a_reasoning}/{r.tokens_b_reasoning}"
                     if r.tokens_a_reasoning or r.tokens_b_reasoning
                     else ""
                 )
-                + "[/dim]"
+                + "[/dim]",
+                winner=r.winner,
             )
         self._outcome.update(outcome)
         self.query_one("#body", VerticalScroll).scroll_home(animate=False)
