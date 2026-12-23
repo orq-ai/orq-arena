@@ -379,12 +379,12 @@ orq-arena pool --config orq_arena.yaml
 Seed  Name                       Model ID
 ----------------------------------------------------------------------
 1     claude-opus-4-8            anthropic/claude-opus-4-8
-2     claude-sonnet-4-6          anthropic/claude-sonnet-4-6
-3     gpt-5.4                    openai/gpt-5.4
-4     gpt-5.4-mini               openai/gpt-5.4-mini
+2     claude-sonnet-5            anthropic/claude-sonnet-5
+3     gpt-6.1-terra              openai/gpt-6.1-terra
+4     gpt-5.6-luna               openai/gpt-5.6-luna
 5     gemini-3.1-pro-preview     google/gemini-3.1-pro-preview
-6     gemini-3.5-flash           google/gemini-3.5-flash
-7     deepseek-v4-pro            nebius/deepseek-ai/DeepSeek-V4-Pro
+6     gemini-3.8-flash           google/gemini-3.8-flash
+7     deepseek-v4-pro            tensorix/deepseek/deepseek-v4-pro-0813
 8     mistral-medium-2604        mistral/mistral-medium-2604
 ```
 
