@@ -52,10 +52,11 @@ library for exactly this kind of jury.
 - **A ranking you can defend.** The rating is
   [Bradley-Terry](https://en.wikipedia.org/wiki/Bradley%E2%80%93Terry_model), the statistical
   model behind chess-style ratings, fit over every judged round with bootstrapped 95% confidence
-  intervals. When a run is too small to separate the top two, the report says exactly that
-  instead of calling it a tie.
+  intervals. When a run is too small to separate the top two, the report says
+  "Too close to call", with how often the leader came out ahead, instead of calling it a tie.
   Judge-agreement stats ship with the standings.
-- **A report you can share.** One HTML per run. Verdict first, then the ELO ladder with
+- **A report you can share.** One HTML page with the results, and a second one with every
+  prompt, answer and vote, so you can share the results without your data. Verdict first, then the ELO ladder with
   error bars, a quality-vs-cost chart, latency, and the dollar spend: exact per model at
   catalog rates, and exact for the jury too, priced per judge call (logs recorded before that
   show the jury marked `≈`, estimated at the panel's mean rate).
@@ -76,8 +77,7 @@ library for exactly this kind of jury.
   per-model cost table), then streams the run as a live arena with health bars and
   judge cards.
 
-The report is the artifact you can share, one self-contained HTML file (every prompt, answer
-and vote sits in a second file next to it):
+The report page:
 
 ![HTML report page: verdict banner with the top three models, badges, ELO leaderboard with CI bars, and the ELO-vs-cost value map](assets/report-page.png)
 
