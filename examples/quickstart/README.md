@@ -78,4 +78,5 @@ would rather keep the committed log untouched.
 | `config.yaml` | The 8-model pool + judge panel this run used |
 | `battles.jsonl` | One JSONL row per judged round (schema v3; runs recorded now are v5, which also carry each model's full router id and what the jury cost per round): both responses, per-judge votes, token usage, timing |
 | `battles.run.json` | Seeded manifest: config/prompt hashes, panel, evaluatorq version, preflight (incl. `family_overlaps`) |
-| `battles.report.html` | The self-contained HTML report |
+| `battles.report.html` | The self-contained HTML report (no prompt or answer text) |
+| `battles.rounds.html` | Every judged round: prompt, both answers, each judge's vote |

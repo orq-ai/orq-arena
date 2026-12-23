@@ -66,7 +66,7 @@ Commands:
   pool             Print the configured candidate pool.
   refresh-catalog  Re-fetch the chat model catalog from orq.ai (public; a...
   rejudge          Re-judge a recorded run with a different panel, zero...
-  report           Render the single-file HTML report page from a...
+  report           Render the HTML report page from a recorded run.
   run              Run the arena benchmark (hits orq.ai): headless logs...
 
   Docs: https://github.com/orq-ai/orq-arena/tree/master/docs · Issues:
@@ -225,9 +225,9 @@ match 3/28 done
 M28 🤝 draw
 match 28/28 done
 
-🏆 gemini-3.5-flash leads, but 76 rated rounds cannot separate it from
-claude-sonnet-4-6 (ahead in 81% of resamples; the report page has the
-tie-breakers)
+🏆 gemini-3.5-flash is ahead of claude-sonnet-4-6, but it is too close to
+call after 76 rated rounds (ahead in 81% of resamples; the report page
+compares their cost)
 
                      Final Results
 ┏━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━┳━━━━━━┓
@@ -250,6 +250,7 @@ tokens, models 8,350 in / 220,700 out · jury 1,481,428 in / 107,697 out
 
 battle log → examples/quickstart/battles.jsonl
 report page → examples/quickstart/battles.report.html
+all rounds → examples/quickstart/battles.rounds.html
 ```
 
 !!! tip "No API key yet?"
@@ -303,7 +304,7 @@ it by name.
 
 ## 5. Where results land
 
-Every run writes three files, all in the current working directory by default. Everything
+Every run writes four files, all in the current working directory by default. Everything
 downstream (re-judging, reporting, human annotation) works from the battle log alone, with no
 further model calls:
 
@@ -311,12 +312,13 @@ further model calls:
 |---|---|
 | `battles.jsonl` | One JSON line per judged round: both responses, reconciled per-judge votes, token/TTFT accounting. |
 | `battles.run.json` | The run manifest: the config it ran, config/prompt hashes, candidate pool, judge panel, seed, and (once finished) agreement stats. No credential ever lands in it. |
-| `battles.report.html` | A single-file HTML report, no server, no external assets. Verdict banner with the top 3 models up top, then the ELO ladder with error bars, a quality-vs-cost value map, speed, and the dollar spend (exact per model at catalog rates, and exact for the jury too, priced per judge call; logs recorded before that show the jury marked `≈`, estimated at the panel's mean rate). Share it with anyone. |
+| `battles.report.html` | A single-file HTML report, no server, no external assets. Verdict banner with the top 3 models up top, then the ELO ladder with error bars, a quality-vs-cost value map, speed, and the dollar spend (exact per model at catalog rates, and exact for the jury too, priced per judge call; logs recorded before that show the jury marked `≈`, estimated at the panel's mean rate). It holds no prompt or answer text. |
+| `battles.rounds.html` | Every judged round, linked from the report: the prompt, both answers and each judge's vote. Keep it next to the report for the link to work, or leave it out when the prompts are private. |
 
 ![HTML report page: verdict banner with the top three models, badges, ELO leaderboard with CI bars, and the ELO-vs-cost value map](assets/report-page.png)
 
-Pass `--output path/to/file.jsonl` to move all three; the manifest and report page always sit
-next to the log. `orq-arena report <log>` regenerates the report page on demand, and
+Pass `--output path/to/file.jsonl` to move all four; the manifest and both pages always sit
+next to the log. `orq-arena report <log>` regenerates both pages on demand, and
 `orq-arena rejudge` re-scores a recorded run with a different jury at judge-token cost only
 (see [cli.md](cli.md)).
 

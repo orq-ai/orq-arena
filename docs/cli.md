@@ -30,7 +30,7 @@ Commands:
   pool             Print the configured candidate pool.
   refresh-catalog  Re-fetch the chat model catalog from orq.ai (public; a...
   rejudge          Re-judge a recorded run with a different panel, zero...
-  report           Render the single-file HTML report page from a...
+  report           Render the HTML report page from a recorded run.
   run              Run the arena benchmark (hits orq.ai): headless logs...
 
   Docs: https://github.com/orq-ai/orq-arena/tree/master/docs · Issues:
@@ -47,7 +47,7 @@ full `orq_arena.yaml` key reference, see [configuration.md](configuration.md).
 | [`run`](#run) | Round-robin benchmark via the orq.ai router: headless by default, HTML report written next to the log (`--open` to view), `--tui` for the live show. |
 | [`pool`](#pool) | Print the configured candidate pool (seed, name, model id). |
 | [`rejudge`](#rejudge) | Re-score a recorded `battles.jsonl` with a different judge panel, zero regeneration; or, with [`--compare`](#rejudge-compare), tabulate saved rejudge reports side by side. |
-| [`report`](#report) | Render the single-file HTML report page from a recorded run; no model calls, one optional catalog read for prices. |
+| [`report`](#report) | Render the HTML report page from a recorded run; no model calls, one optional catalog read for prices. |
 | [`annotate`](#annotate) | Render a blinded human-annotation page from a recorded run; no API calls. |
 | [`anchor`](#anchor) | Merge human vote files back against a run: panel↔human κ + rank correlation; no API calls. |
 | [`refresh-catalog`](#refresh-catalog) | Force re-fetch of the 24h model-catalog cache. |
@@ -281,9 +281,9 @@ match 3/28 done
 M28 🤝 draw
 match 28/28 done
 
-🏆 gemini-3.5-flash leads, but 76 rated rounds cannot separate it from
-claude-sonnet-4-6 (ahead in 81% of resamples; the report page has the
-tie-breakers)
+🏆 gemini-3.5-flash is ahead of claude-sonnet-4-6, but it is too close to
+call after 76 rated rounds (ahead in 81% of resamples; the report page
+compares their cost)
 
                      Final Results
 ┏━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━┳━━━━━━┓
@@ -306,6 +306,7 @@ tokens, models 8,350 in / 220,700 out · jury 1,481,428 in / 107,697 out
 
 battle log → examples/quickstart/battles.jsonl
 report page → examples/quickstart/battles.report.html
+all rounds → examples/quickstart/battles.rounds.html
 ```
 
 Every number here is reproducible from the committed log: the intervals are a **seeded**
@@ -596,10 +597,11 @@ self-consistent. These measure reliability, not accuracy; accuracy needs gold pa
 
 ## `report`
 
-Render the single-file HTML report page from a recorded run. Reads `battles.jsonl` and its
+Render the HTML report page from a recorded run. Reads `battles.jsonl` and its
 `*.run.json` manifest; makes no model calls (one read of the public model catalog, no key
-needed, prices the cost section). The same page is written automatically at the end
-of every run (`battles.report.html` next to `battles.jsonl`).
+needed, prices the cost section). It writes two files, and so does the
+end of every run: `battles.report.html` next to `battles.jsonl`, and `battles.rounds.html` with
+every judged round.
 
 **The manifest is the source of truth for run identity.** Model names, the judge panel and the
 reasoning flags come from the manifest the run wrote, not from whatever the YAML says today, so a
@@ -619,14 +621,15 @@ orq-arena report [LOG_PATH] [--config PATH] [--output PATH]
 |---|---|---|
 | `LOG_PATH` (positional) | `battles.jsonl` | The recorded run to render. |
 | `--config PATH` | `orq_arena.yaml`, only as a fallback | Overrides the run's recorded identity (judge panel, model-name mapping, reasoning flags) when passed explicitly, and the page discloses that it was overridden. Left alone, it is used only when the log has no usable manifest; match rules are never consulted. |
-| `--output PATH` | `<log>.report.html` (`battles.report.html` for `battles.jsonl`) | Destination HTML file. |
+| `--output PATH` | `<log>.report.html` (`battles.report.html` for `battles.jsonl`) | Destination HTML file. The rounds page is written beside it: `run.html` gets `run.rounds.html`. An existing file of either name is replaced. |
 
-The page is self-contained (inline CSS, no external assets, works from `file://`): verdict
-headline stating whether the top two separate, the ELO ladder with confidence-interval bars and the
+Both pages are self-contained (inline CSS, no external assets, work from `file://`). The report
+has the verdict headline stating whether the top two separate, the ELO ladder with confidence-interval bars and the
 `length-adj.` column, the win grid, per-judge behaviour, token and cost accounting at catalog
-rates (one catalog read, never completion spend), a
-Rounds section with every judged round and each judge's pick (the first 200 on bigger runs),
-and the manifest hashes for reproducibility. Candidate spend is exact. Jury spend is
+rates (one catalog read, never completion spend),
+and the manifest hashes for reproducibility. The report holds no prompt or answer text, so you can
+share it alone; it links to the rounds page, which has every judged round with the prompt, both
+answers and each judge's vote. Keep the two files together for the link to work. Candidate spend is exact. Jury spend is
 measured on v5 logs, which price every judge call, and estimated at the panel mean on older ones.
 
 ```bash
@@ -634,12 +637,13 @@ orq-arena report outputs/g1/battles.jsonl
 orq-arena report battles.jsonl --output /tmp/run.html
 ```
 
-**Expected output** (one line, with or without a key; the cost section is left out only when
+**Expected output** (two lines, with or without a key; the cost section is left out only when
 the catalog cannot be read and no cached copy stands in, and nothing warns or fails then):
 
 ```text
 $ orq-arena report examples/quickstart/battles.jsonl
 report page -> examples/quickstart/battles.report.html
+all rounds -> examples/quickstart/battles.rounds.html
 ```
 
 It stops with an `Error:` line when the log does not exist (`{log} not found`), holds no rows

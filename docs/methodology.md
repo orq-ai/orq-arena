@@ -89,7 +89,8 @@ share the anchoring, so they move together.
 
 **Separation.** Whether the top two actually differ is a question about their *difference*,
 bootstrapped within each resample: the top spot is separated when that difference interval
-excludes 0. When it does not, the run reports the measured gap and how often the leader came
+excludes 0, and the report then says "Clear winner". When it does not, the report says "Too close to
+call", with the measured gap and how often the leader came
 out ahead ("ahead in 71% of resamples") rather than declaring a tie, which the data cannot
 support either way.
 

@@ -132,15 +132,17 @@ def _diff(**over) -> dict:
 def test_page_separates_on_the_difference_even_though_the_bars_overlap():
     """The whole point: overlapping marginal intervals, separated top spot."""
     page = _page(_diff())
-    assert "TOP SPOT SEPARATED" in page
+    assert "CLEAR WINNER" in page
     assert "Adopt a" in page
-    assert "holds across resamples" in page
+    assert "clearly ahead of b" in page
 
 
 def test_page_never_calls_an_unresolved_gap_a_tie():
     page = _page(_diff(lo=-120.0, hi=284.0, win_rate=0.71, separated=False))
-    assert "NOT RESOLVED" in page
-    assert "ahead in 71% of resamples" in page
+    assert "TOO CLOSE TO CALL" in page
+    assert "CLEAR WINNER" not in page
+    assert "a beat b in 71% of them" in page
+    assert "ahead in 71% of resamples" in page  # the technical row, in Confidence stats
     for banned in (
         "statistically tied",
         "STATISTICAL TIE",
@@ -154,10 +156,9 @@ def test_a_run_with_no_measurement_claims_nothing_either_way():
     """Runs recorded before this existed carry no difference. The page must not
     invent one, in either direction."""
     page = _page(None)
-    assert "SEPARATION NOT MEASURED" in page
-    assert "NOT RESOLVED" not in page
-    assert "TOP SPOT SEPARATED" not in page
-    assert "too small to call it" not in page
+    assert "LEAD NOT CHECKED" in page
+    assert "TOO CLOSE TO CALL" not in page
+    assert "CLEAR WINNER" not in page
 
 
 def test_the_page_reports_the_pair_the_difference_was_measured_between():

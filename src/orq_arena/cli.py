@@ -833,14 +833,18 @@ def rejudge(
     "--output",
     "output_path",
     default=None,
-    help="Destination HTML (default: <log>.report.html next to the log).",
+    help="Destination HTML (default: <log>.report.html next to the log). "
+    "The rounds page is written beside it.",
 )
 def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None:
-    """Render the single-file HTML report page from a recorded run.
+    """Render the HTML report page from a recorded run.
 
     Reads battles.jsonl and its *.run.json manifest; makes no model calls
     (one read of the public model catalog, no key needed, prices the cost section).
-    The same page is written automatically at the end of every run.
+    The same pages are written automatically at the end of every run.
+
+    Writes two self-contained files: the report, which holds no prompt or answer
+    text, and next to it <log>.rounds.html with every prompt, answer and vote.
 
     Model names, the judge panel and the reasoning flags come from the run's
     own manifest, so a page rebuilt long after the run still describes that
@@ -857,7 +861,7 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
     from click.core import ParameterSource
 
     from .data.schemas import load_records
-    from .report import build_report_html, report_path_for
+    from .report import report_path_for, write_report
     from .tournament.driver import (
         IdentitySource,
         config_from_manifest,
@@ -927,19 +931,18 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
         prices = {}
 
     out = Path(output_path) if output_path else report_path_for(log)
-    out.write_text(
-        build_report_html(
-            cfg=cfg,
-            records=records,
-            elo=elo,
-            report=rep,
-            manifest=manifest,
-            prices=prices or None,
-            identity_source=identity,
-        ),
-        encoding="utf-8",
+    rounds = write_report(
+        cfg=cfg,
+        records=records,
+        elo=elo,
+        report=rep,
+        manifest=manifest,
+        out=out,
+        prices=prices or None,
+        identity_source=identity,
     )
     click.echo(f"report page -> {out}")
+    click.echo(f"all rounds -> {rounds}")
 
 
 @cli.command("refresh-catalog")

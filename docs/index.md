@@ -76,7 +76,8 @@ library for exactly this kind of jury.
   per-model cost table), then streams the run as a live arena with health bars and
   judge cards.
 
-The report is the artifact you can share, one self-contained HTML file:
+The report is the artifact you can share, one self-contained HTML file (every prompt, answer
+and vote sits in a second file next to it):
 
 ![HTML report page: verdict banner with the top three models, badges, ELO leaderboard with CI bars, and the ELO-vs-cost value map](assets/report-page.png)
 

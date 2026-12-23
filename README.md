@@ -46,7 +46,7 @@ Models are called through the [orq.ai router gateway](https://docs.orq.ai/docs/a
 - **Human spot-checks.** `annotate` renders a run into a blind page (no model names, no jury votes) you can send to human raters; `anchor` compares their votes with the panel's.
 - **Watch live.** `--tui` (optional extra) opens on a Run Plan consent screen (the full per-model cost table), then streams the run as a live arena with health bars and judge cards.
 
-The report is the artifact you can share, one self-contained HTML file:
+The report is the artifact you can share, one self-contained HTML file (every prompt, answer and vote sits in a second file next to it):
 
 ![HTML report page: verdict banner with the top three models, badges, ELO leaderboard with CI bars, and the ELO-vs-cost value map](docs/assets/report-page.png)
 
@@ -72,7 +72,8 @@ No API key yet? Start with the committed [quickstart example](examples/quickstar
 
 Inspect its exact [config](examples/quickstart/config.yaml) and
 [battle log](examples/quickstart/battles.jsonl), then open the ready-to-view
-[HTML report](examples/quickstart/battles.report.html). The adjacent manifest records the run.
+[HTML report](examples/quickstart/battles.report.html) (it links to
+[every round](examples/quickstart/battles.rounds.html)). The adjacent manifest records the run.
 
 Regenerate the report locally without model calls, writing outside the repository so the
 committed artifact stays untouched:
@@ -124,7 +125,7 @@ Set expectations for the out-of-the-box run: the shipped 30-prompt bank and defa
 
 ![The live --tui show: the Run Plan cost table, a real match streaming side by side, judge cards with flip badges, and the final leaderboard](media/demo.gif)
 
-**Share the result**: the report (`<log>.report.html`) is one self-contained file. It opens with a verdict banner naming the top three models (win share, ELO, total cost), then the full ladder with error bars, a quality-vs-cost chart, speed, the win grid, and how the jury behaved. Regenerate it any time with `orq-arena report battles.jsonl`, no model calls needed.
+**Share the result**: the report (`<log>.report.html`) is one self-contained file with no prompt or answer text in it; every prompt, answer and vote is in `<log>.rounds.html` next to it. The report opens with a verdict banner naming the top three models (win share, ELO, total cost), then the full ladder with error bars, a quality-vs-cost chart, speed, the win grid, and how the jury behaved. Regenerate it any time with `orq-arena report battles.jsonl`, no model calls needed.
 
 **Re-judge with a different jury**: the responses are already in `battles.jsonl`, so swapping the panel costs judge tokens only: `orq-arena rejudge battles.jsonl --judge-api llm --judge mistral/mistral-small-2603` (`--judge-api llm` because the shipped config seats decision models and mistral is a chat model). It reports how the new jury behaved and how much the ranking moved. Multi-judge example: **[docs/cli.md](docs/cli.md)**.
 

@@ -1,18 +1,21 @@
-"""Single-file HTML run report.
+"""HTML run report: a summary page and a rounds page.
 
-One self-contained page per run, rendered from data the run already
-produced (``battles.jsonl`` records, the final report dict, the manifest).
-No server, no external assets; the file works from ``file://`` and can be
-attached to a PR or linked from a post. Regenerable at any time with
-``orq-arena report <log>``.
+Both are self-contained and rendered from data the run already produced
+(``battles.jsonl`` records, the final report dict, the manifest). No server,
+no external assets; they work from ``file://``. The summary holds no prompt or
+answer text, so it stays small and can be attached to a PR or linked from a
+post by itself; every prompt, answer and vote is on the rounds page next to it.
+Regenerable at any time with ``orq-arena report <log>``.
 """
 
 from __future__ import annotations
 
 import re
 import time
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from evaluatorq.common.reports import esc as _e
 from evaluatorq.common.reports import html_table, load_css, load_logo_svg, status_badge
@@ -453,9 +456,6 @@ def _speed_svg(stats) -> str:
 """
 
 
-_ROUNDS_CAP = 200  # a 16-model run would otherwise be tens of MB
-
-
 def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n].rstrip() + "…"
 
@@ -472,10 +472,8 @@ def _vote_chip(v: dict, label: str) -> str:
 
 def _rounds_html(judged, alias, labels, floor) -> str:
     """One expandable row per judged round: the panel's chips, then both answers and every vote."""
-    if not judged:
-        return ""
     rows = []
-    for i, r in enumerate(judged[:_ROUNDS_CAP], 1):
+    for i, r in enumerate(judged, 1):
         name_a = alias.get(r.rating_key("a"), r.model_a)
         name_b = alias.get(r.rating_key("b"), r.model_b)
         verdict = r.majority_verdict
@@ -522,19 +520,61 @@ def _rounds_html(judged, alias, labels, floor) -> str:
             f"<span class='sideB'>B</span> {_e(name_b)}</h4><pre>{_e(r.response_b)}</pre></div></div>"
             f"<ul class='pw-votes'>{''.join(votes)}</ul></details>"
         )
-    cap = (
-        f"<p class='note'>Showing the first {_ROUNDS_CAP} of {len(judged)} judged rounds. To page "
-        f"through all of them, run with <code>orq-arena run --tui</code> and press <b>B</b> on the "
-        f"final leaderboard to open the battle browser.</p>"
-        if len(judged) > _ROUNDS_CAP
+    return "".join(rows)
+
+
+def _tally(judged) -> str:
+    n = Counter(r.majority_verdict for r in judged)
+    return f"{n['A'] + n['B']} decided, {n['tie']} tied, {n['inconclusive']} inconclusive"
+
+
+def _display_names(cfg, report, manifest) -> tuple[dict[str, str], dict[str, str]]:
+    """Judge labels and model display names, the same on both pages."""
+    per_judge = (report.get("jury") or {}).get("per_judge", [])
+    panel_ids = manifest.get("judges", cfg.judges)
+    labels = judge_labels([*panel_ids, *(str(j.get("model", "")) for j in per_judge)])
+    # Records store short model names; elo/manifest/report are keyed by display
+    # name (name). Identical unless the config sets custom names.
+    alias = report.get("by_model_names") or {w.short_model: w.name for w in cfg.candidates}
+    return labels, alias
+
+
+def build_rounds_html(
+    *,
+    cfg: ArenaConfig,
+    records: list[BattleRecord],
+    report: dict[str, Any],
+    manifest: dict[str, Any],
+    identity_source: IdentitySource = "manifest",
+    report_page: str = "battles.report.html",
+) -> str:
+    """Render every judged round as a self-contained page, linked back to the summary."""
+    # ponytail: one flat page, about 7 KB a round; split it if runs reach thousands of rounds.
+    judged = [r for r in records if r.error is None]
+    labels, alias = _display_names(cfg, report, manifest)
+    bench_id = _e(manifest.get("tournament_id", ""))
+    drift = (
+        "<p class='note'>Model names were rebuilt from a config file, not from the run's own "
+        "manifest, so they may have drifted since the run.</p>"
+        if identity_source == "config"
         else ""
     )
-    return (
-        "<h2>Rounds</h2><p class='note'>Every judged round with each judge&#39;s pick: A, B or tie; "
-        "a dot means the judge abstained, a dashed outline that it flipped when the sides were "
-        "swapped, and &#9888; that the panel split. Open a round to read both answers and every "
-        "vote.</p>" + "".join(rows) + cap
-    )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orq-arena rounds &middot; {bench_id}</title>
+<style>{_CSS}</style></head><body><div class="container">
+<header class="hero"><div class="report-brand-logo">{_LOGO}</div>
+<p class="meta">{bench_id} &middot; ORQ-ARENA RUN</p>
+<h1>Rounds</h1>
+<p class="lede">{len(judged)} judged: {_tally(judged)}. <a href="{_e(quote(report_page))}">Back to the report</a></p>
+</header>
+{drift}<p class="note">Every judged round with each judge&#39;s pick: A, B or tie; a dot means the judge
+abstained, a dashed outline that it flipped when the sides were swapped, and &#9888; that the panel
+split. Open a round to read both answers and every vote.</p>
+{_rounds_html(judged, alias, labels, cfg.judge_abstain_below)}
+</div></body></html>
+"""
 
 
 def _empty_report_html(manifest: dict[str, Any], n_records: int) -> str:
@@ -564,8 +604,11 @@ def build_report_html(
     manifest: dict[str, Any],
     prices: dict[str, tuple[float, float]] | None = None,
     identity_source: IdentitySource = "manifest",
+    rounds_page: str = "battles.rounds.html",
 ) -> str:
-    """Render the run report page as a self-contained HTML string.
+    """Render the run summary page as a self-contained HTML string.
+
+    ``rounds_page`` is the file name of the rounds page, linked as a sibling.
 
     ``identity_source`` says where the model names, judge panel and reasoning
     flags came from: the run's manifest, or a YAML that may have drifted since
@@ -674,7 +717,7 @@ def build_report_html(
     jury = report.get("jury") or {}
     per_judge = jury.get("per_judge", [])
     panel_ids = list(manifest.get("judges", cfg.judges))
-    labels = judge_labels([*panel_ids, *(str(j.get("model", "")) for j in per_judge)])
+    labels, alias = _display_names(cfg, report, manifest)
     all_votes = [v for r in judged for v in r.judge_votes]
     stand_ins = {v.get("model") for v in all_votes if v.get("replacement")}
     # A flip rate means something only for a judge that saw both seat orders.
@@ -872,9 +915,6 @@ def build_report_html(
 
     panel = ", ".join(labels[j] for j in panel_ids) + (" (decision models)" if decisions else "")
 
-    # Records store short model names; elo/manifest/report are keyed by display
-    # name (name). Identical unless the config sets custom names.
-    alias = report.get("by_model_names") or {w.short_model: w.name for w in cfg.candidates}
     stats_all = _speed_stats(records, alias)
     speed = _speed_svg(stats_all)
     dur_by = {n: d for n, _t, _f, _o, d in stats_all}
@@ -978,58 +1018,57 @@ def build_report_html(
     champ_rate = rates_all.get(champion, 0.0)
     runner_name = ranked[1][0] if len(ranked) > 1 else ""
     separated = top_separated is True
+    # The badge is the verdict, in words anyone can read. The statistics behind
+    # it (the bootstrapped difference) are in Confidence stats and Methodology.
     if len(ranked) == 1:
+        status = status_badge("NOTHING TO COMPARE", "neutral")
         headline = f"{_e(champion)} ran unopposed: nothing to rank."
         expl = (
             "A benchmark needs at least two candidates to produce a ranking. Add "
             "competitors to get a verdict."
         )
     elif rated == 0:
-        headline = "No decisive rounds: nothing to rank yet."
+        status = status_badge("NO VERDICT YET", "warn")
+        headline = "The judges could not decide a single round: nothing to rank yet."
         expl = (
             f"All {len(records)} rounds were inconclusive or errored, so no model earned a "
-            f"rated win. Re-run with more prompts or a decisive jury to separate the field."
+            f"win. Run it again with more prompts or different judges."
         )
     elif separated:
+        status = status_badge("✓ CLEAR WINNER", "pass")
         headline = (
-            f"Adopt {_e(champion)}: wins {champ_rate:.0%} of rated rounds, "
-            f"and the lead over {_e(runner_name)} holds across resamples."
+            f"Adopt {_e(champion)}: {champ_rate:.0%} win share, clearly ahead of {_e(runner_name)}."
         )
         expl = (
-            f"{_e(champion)} beat every other model in this pool on your prompts and its lead "
-            f"over {_e(runner_name)} exceeds the uncertainty of a run this size."
+            f"{_e(champion)} came first on your prompts, and its lead over {_e(runner_name)} "
+            f"is bigger than luck would easily explain."
         )
     elif top_diff:
-        # Unresolved is not tied. The models may well differ; this run is too
+        # Too close is not tied. The models may well differ; this run is too
         # small to say. Report which way it leans and how often, and let the
         # reader decide whether to spend more rounds or pick on cost.
+        status = status_badge("⚠ TOO CLOSE TO CALL", "warn")
         lean = f"{top_diff['win_rate']:.0%}"
         headline = (
-            f"{_e(champion)} leads {_e(runner_name)}, but this run is too small to "
-            f"call it: decide on cost and speed, or run more rounds."
+            f"{_e(champion)} is ahead of {_e(runner_name)}, but not by enough to be sure: "
+            f"decide on cost and speed, or run more rounds."
         )
         expl = (
-            f"{_e(champion)} has the best rating and stays ahead of {_e(runner_name)} in "
-            f"{lean} of resamples, but at {len(records)} rounds the gap could still be either "
-            f"way. That is not evidence they are equal, only that this run cannot separate "
-            f"them. The value map below breaks the deadlock on cost; more rounds would settle "
-            f"it on quality."
+            f"We re-ran the ranking many times on random draws of these {len(records)} rounds, "
+            f"and {_e(champion)} beat {_e(runner_name)} in {lean} of them. That is a lean, not "
+            f"proof, and it does not mean the two are equally good. Compare their cost in the "
+            f"value map below, or run more rounds to settle it on quality."
         )
     else:
-        # Nothing was measured (a run recorded before separation was computed),
+        # Nothing was measured (a run recorded before the lead was checked),
         # so the page claims nothing either way rather than inventing a verdict.
+        status = status_badge("LEAD NOT CHECKED", "neutral")
         headline = f"{_e(champion)} has the best rating in this pool."
         expl = (
-            f"This run predates the separation check, so whether the gap to {_e(runner_name)} "
-            f"is real was never measured. Regenerate the report from the battle log to find "
+            f"This run is from before orq-arena checked whether a lead is real, so the gap to "
+            f"{_e(runner_name)} could be luck. Rebuild the report from the battle log to find "
             f"out: <code>orq-arena report &lt;log&gt;</code>."
         )
-    if separated:
-        status = status_badge("✓ TOP SPOT SEPARATED", "pass")
-    elif top_diff:
-        status = status_badge("⚠ TOP SPOT NOT RESOLVED AT THIS SIZE", "warn")
-    else:
-        status = status_badge("SEPARATION NOT MEASURED", "neutral")
     top3 = []
     for i, (nm, e0) in enumerate(ranked[:3]):
         # ELO is the value (the ranking axis); win share and spend ride below.
@@ -1095,7 +1134,6 @@ def build_report_html(
         if decisions
         else "Every verdict via evaluatorq&#39;s pairwise jury"
     )
-    rounds = _rounds_html(judged, alias, labels, abstain_floor)
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -1186,7 +1224,11 @@ a network or infrastructure failure, not a model failure; it is logged and exclu
 <p>{cost_meth}</p>
 </details>
 
-{rounds}
+<h2>Rounds</h2>
+<p>{len(judged)} judged: {_tally(judged)}. Every prompt, both answers and each judge&#39;s vote are in
+<a href="{_e(quote(rounds_page))}">{_e(rounds_page)}</a>.</p>
+<p class="note">That is a separate file: keep it next to this one for the link to work. This page
+holds no prompt or answer text, so it can be shared without it.</p>
 
 <footer class="footer"><span class="footer-logo">{_LOGO}</span>
 config <code>{_e(manifest.get("config_sha256", "?"))}</code> &middot;
@@ -1206,6 +1248,12 @@ def report_path_for(log_path: str | Path) -> Path:
     return Path(log_path).with_suffix(".report.html")
 
 
+def rounds_path_for(report_path: Path) -> Path:
+    """The rounds page next to a report: ``x.report.html`` -> ``x.rounds.html``."""
+    stem = report_path.name.removesuffix(".html").removesuffix(".report")
+    return report_path.with_name(f"{stem}.rounds.html")
+
+
 def write_report(
     *,
     cfg: ArenaConfig,
@@ -1213,10 +1261,24 @@ def write_report(
     elo: dict[str, float],
     report: dict[str, Any],
     manifest: dict[str, Any],
-    log_path: str | Path,
+    out: Path,
     prices: dict[str, tuple[float, float]] | None = None,
+    identity_source: IdentitySource = "manifest",
 ) -> Path:
-    out = report_path_for(log_path)
+    """Write the summary to ``out`` and the rounds page next to it; return the latter's path."""
+    rounds = rounds_path_for(out)
+    # Rounds first, so a summary on disk never links to a page that failed to write.
+    rounds.write_text(
+        build_rounds_html(
+            cfg=cfg,
+            records=records,
+            report=report,
+            manifest=manifest,
+            identity_source=identity_source,
+            report_page=out.name,
+        ),
+        encoding="utf-8",
+    )
     out.write_text(
         build_report_html(
             cfg=cfg,
@@ -1225,7 +1287,9 @@ def write_report(
             report=report,
             manifest=manifest,
             prices=prices,
+            identity_source=identity_source,
+            rounds_page=rounds.name,
         ),
         encoding="utf-8",
     )
-    return out
+    return rounds

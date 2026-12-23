@@ -690,7 +690,7 @@ async def run_tournament(
 
     try:
         from ..providers.models_list import fetch_price_map
-        from ..report import write_report
+        from ..report import report_path_for, write_report
 
         try:
             prices = await fetch_price_map(cfg.gateway)
@@ -703,7 +703,7 @@ async def run_tournament(
             elo=elo,
             report=report,
             manifest=json.loads(manifest_path.read_text(encoding="utf-8")),
-            log_path=battle_log_path,
+            out=report_path_for(battle_log_path),
         )
     except Exception as exc:  # a finished run must never die on its report page
         from loguru import logger
