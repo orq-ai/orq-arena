@@ -485,3 +485,39 @@ def test_orq_dataset_meta_offline_fallback(monkeypatch):
     monkeypatch.setattr(orq_ai_sdk, "Orq", _boom)
     meta = orq_dataset_meta("ds_42")
     assert meta == {"id": "ds_42", "name": "ds_42", "url": "https://my.orq.ai/datasets/ds_42"}
+
+
+def _label_boxes(svg: str) -> dict[str, tuple[float, float, float, float]]:
+    """Rough extent of every model label in the value map, by text."""
+    import re
+
+    out = {}
+    for x, y, size, body in re.findall(
+        r"<text x='(\d+)' y='(\d+)' font-size='(1[01])'[^>]*>(model-.*?)</text>", svg
+    ):
+        text = re.sub(r"<[^>]+>", "", body)
+        half = len(text) * int(size) * 0.5 / 2
+        out[text] = (int(x) - half, int(x) + half, int(y) - 8, int(y) + 2)
+    return out
+
+
+def test_value_map_labels_do_not_overlap_when_models_are_close():
+    """Two leaders at nearly the same cost and ELO used to print over each other,
+    and a low model's name used to land on the axis line."""
+    from itertools import combinations
+
+    from orq_arena.report import _value_map_svg
+
+    points = [
+        ("model-one-flash", 0.17, 1223.0, 0.81, 9.0),
+        ("model-two-4.5", 0.16, 1153.0, 0.72, 9.0),
+        ("model-three-5-5", 0.155, 1140.0, 0.61, 4.0),
+        ("model-four-luna", 0.15, 1130.0, 0.43, 4.0),
+        ("model-five-small", 0.012, 608.0, 0.05, 2.0),
+    ]
+    boxes = _label_boxes(_value_map_svg(points, "model-one-flash"))
+    assert len(boxes) == 5
+    for (a, p), (b, q) in combinations(boxes.items(), 2):
+        assert p[1] <= q[0] or q[1] <= p[0] or p[3] <= q[2] or q[3] <= p[2], f"{a} over {b}"
+    for text, (left, right, top, bottom) in boxes.items():
+        assert left >= 0 and right <= 720 and top >= 0 and bottom < 250, text  # 250 is the axis
