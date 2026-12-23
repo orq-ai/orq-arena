@@ -235,6 +235,7 @@ def run(
         judge_api_errors,
         judge_context_warnings,
         judge_family_overlaps,
+        judge_quorum_errors,
         referenced_models,
         surprises,
         thinking_probe,
@@ -275,6 +276,10 @@ def run(
         if rounds < 1:
             raise click.ClickException("--rounds must be >= 1")
         cfg.match.max_rounds = rounds
+    # Needs only the config, so it runs before any lookup, never mind any spend.
+    short_panels = judge_quorum_errors(cfg)
+    if short_panels:
+        raise click.ClickException("\n".join(short_panels))
     if cfg.match.max_rounds < len(prompts):
         warn(
             f"  ⚠ each match samples {cfg.match.max_rounds} of your {len(prompts)} prompts "

@@ -349,6 +349,39 @@ def judge_api_errors(cfg: ArenaConfig, catalog: dict[str, ModelEntry]) -> list[s
     ]
 
 
+def judge_quorum_errors(cfg: ArenaConfig) -> list[str]:
+    """Matches whose panel cannot reach ``min_successful_judges``. Blocking.
+
+    A judge never scores its own match (``Battle.__init__``), so one that is also
+    a candidate leaves a smaller panel in every match it plays. evaluatorq refuses
+    a quorum above the panel size, and the refusal used to land when that match
+    started, after the matches before it were already paid for.
+    """
+    quorum = cfg.min_successful_judges
+    judges = list(dict.fromkeys(cfg.judges))
+    if len(judges) < quorum:
+        return [
+            f"min_successful_judges is {quorum}, but the config has {len(judges)} distinct "
+            "judge(s), so no round could reach a verdict. Add judges, or lower "
+            "min_successful_judges."
+        ]
+    short = [
+        f"{a.name} vs {b.name} ({n} left)"
+        for a, b in combinations(cfg.candidates, 2)
+        if (n := sum(j not in (a.model_id, b.model_id) for j in judges)) < quorum
+    ]
+    if not short:
+        return []
+    playing = [j for j in judges if j in {c.model_id for c in cfg.candidates}]
+    more = f" and {len(short) - 3} more" if len(short) > 3 else ""
+    return [
+        f"a judge never scores its own match, and {', '.join(playing)} both judge and compete. "
+        f"That leaves too few judges for min_successful_judges: {quorum} in "
+        f"{', '.join(short[:3])}{more}. Add judges from outside the pool, or lower "
+        "min_successful_judges."
+    ]
+
+
 def judge_context_warnings(
     cfg: ArenaConfig, prompts: list[PromptItem], catalog: dict[str, ModelEntry]
 ) -> list[str]:

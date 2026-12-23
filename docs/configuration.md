@@ -221,17 +221,16 @@ in that file), those belong in `configs/reasoning_arena.yaml` instead.
 | `judges` | `list[str]` | (required, non-empty) | Router model ids forming the base judge panel handed to evaluatorq's `llm_jury_pairwise(judges=...)` (`make_jury`, `src/orq_arena/judging.py`). Must be non-empty, `ArenaConfig._validate` raises `ValueError("Judge panel is empty")` otherwise. Each judge votes on both seat orderings of every round, or on one when `judge_swap` is off. |
 | `replacement_judges` | `list[str]` | `[]` | Neutral stand-ins promoted when a primary judge errors mid-run (`llm_jury_pairwise(replacement_judges=...)`). |
 | `criteria` | `str` | `"Accuracy and correctness, helpfulness and completeness, clarity, and relevance to the prompt."` | Free-text criteria string every judge is given, what the jury is asked to judge on. Can be overridden for a single re-judge without editing the YAML via `orq-arena rejudge ... --criteria "..."`. |
-| `min_successful_judges` | `int` | `2` | Minimum number of decisive reconciled votes required for a round to produce a real verdict. Fewer than this, and the round is `inconclusive`: dropped from the rating, and its prompt is used up, not replaced (a match draws `max_rounds` prompts and no more). A guard against a "jury of one" deciding a round. |
+| `min_successful_judges` | `int` | `2` | Minimum number of decisive reconciled votes required for a round to produce a real verdict. Fewer than this, and the round is `inconclusive`: dropped from the rating, and its prompt is used up, not replaced (a match draws `max_rounds` prompts and no more). A guard against a "jury of one" deciding a round. At least 1, and no more than the judges left once a match's own contestants are excluded; `run` checks this in preflight. |
 | `judge_api` | `"llm"` or `"decisions"` | `"llm"` | Which router endpoint the judges answer on. `llm` prompts chat models for a JSON verdict with a written reason. `decisions` asks decision models one A/B/tie question through the orq.ai [Decisions API](https://docs.orq.ai/ai-gateway/features/decisions) and gets a probability per option back, billed on input tokens only. One mode per panel: the catalog marks some chat models (claude-haiku-4-5, gpt-oss) as decision-capable too, so the mode, not the model id, decides the endpoint. A judge that cannot answer on the chosen endpoint stops the run in preflight, before any spend; in decisions mode the preflight also checks that the key may call the Decisions API. See [the research note](research/llm-judges-vs-decision-models.md) for how the two compare. |
 | `judge_swap` | `bool` | `true` | Show each judge both seat orders (A then B, B then A) and throw out a vote that flips. Off halves the judge calls, and the report then says position bias was not measured. |
 | `judge_abstain_below` | `float` or `null` | `null` | Decisions mode only (the config refuses it otherwise), and strictly between 0 and 1. A vote whose winning option has a lower probability than this becomes an abstention, the same as a flipped vote. Off by default: a floor raises agreement on the rounds that stay decided but leaves fewer of them. |
 
 **Self-judge exclusion:** per match, any judge whose `model_id` matches either contestant's
 `model_id` is filtered out of that match's panel (`panel = [m for m in cfg.judges if m not in
-contestants]`, `Battle.__init__`), and the same filter applies to `replacement_judges`. If that empties the panel entirely, `Battle.__init__` raises
-`ValueError("Every judge is a contestant in ..., add a neutral judge to the config.")`: a
-small `judges` list can strand a specific pairing if both models in that match are also
-configured as judges elsewhere in the config.
+contestants]`, `Battle.__init__`), and the same filter applies to `replacement_judges`. If that leaves any match with
+fewer judges than `min_successful_judges`, `run` stops in preflight, before any spend, and names
+the matches: add judges from outside the pool, or lower `min_successful_judges`.
 
 **Family overlap warning:** the preflight also warns when a judge shares a provider prefix with
 any candidate (`judge_family_overlaps`, `src/orq_arena/preflight.py`), and the run manifest
@@ -300,8 +299,8 @@ Settings that cause a hard failure (config load or first live call) if absent or
   not required to *load* the YAML, but the gateway raises `RuntimeError` the moment any live
   call is attempted (`orq-arena run`, `rejudge`). Not needed for `orq-arena pool`, `report`,
   `annotate`, `anchor`, or `refresh-catalog`.
-- At least one configured judge must not be a contestant in a given match, or that match raises
-  `ValueError` at battle start.
+- Every match needs at least `min_successful_judges` judges that are not playing in it, or `run`
+  stops in preflight.
 
 Everything else is a Pydantic default and safe to omit from the YAML entirely:
 
