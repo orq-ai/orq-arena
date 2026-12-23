@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from textual.content import Content
 from textual.widgets import Static
 
 _CUES = {"a": "→ A", "b": "→ B", "tie": "→ TIE", "abstain": "✕ abstain"}
@@ -47,8 +48,13 @@ class JudgeCard(Static):
         self.add_class("waiting")
         self.update(self._markup())
 
-    def _markup(self) -> str:
-        name = self.judge_name + (" [dim](stand-in)[/dim]" if self._replacement else "")
+    def _markup(self) -> Content:
+        """The card's text. What a judge wrote goes in as a variable, never as markup."""
+        reason = self._reasoning[:110] + ("…" if len(self._reasoning) > 110 else "")
+        return Content.from_markup(self._template(), name=self.judge_name, reason=reason)
+
+    def _template(self) -> str:
+        name = "$name" + (" [dim](stand-in)[/dim]" if self._replacement else "")
         if not self._verdict:
             return f"[b]{name}[/b]\n[dim]deliberating…[/dim]"
         cue = _CUES.get(self._verdict.lower(), self._verdict)
@@ -59,8 +65,7 @@ class JudgeCard(Static):
         if probs is None:
             if self._flipped:
                 lines.append("[red]⚖ flipped when sides swapped, vote thrown out[/red]")
-            reason = self._reasoning[:110] + ("…" if len(self._reasoning) > 110 else "")
-            lines.append(f"[dim]{reason}[/dim]")
+            lines.append("[dim]$reason[/dim]")
             return "\n".join(lines)
         # Short flip line: the title already says abstain, and the bars need the rows.
         if self._flipped:

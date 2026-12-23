@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import Static
 
@@ -238,7 +239,9 @@ class FightScreen(Screen):
                 )
 
     def round_voided(self, reason: str) -> None:
-        self._status.update(f"[yellow]⚠ round void, {reason}[/yellow]")
+        self._status.update(
+            Content.from_markup("[yellow]⚠ round void, $reason[/yellow]", reason=reason)
+        )
 
     def match_resolved(self, winner: str, *, ko: bool = False) -> None:
         if not winner:

@@ -133,7 +133,12 @@ class ArenaApp(App):
     async def _dispatch_events(self) -> None:
         while True:
             ev = await self._events.get()
-            self._handle_event(ev)
+            try:
+                self._handle_event(ev)
+            except Exception as exc:
+                # A frame that cannot be drawn costs that frame. Letting it end this
+                # task froze the screen while the engine went on spending.
+                self.notify(f"display error: {exc}", severity="error", markup=False)
             # The engine never sleeps; verdict pacing lives here in the show.
             if isinstance(ev, TurnResolved):
                 await asyncio.sleep(VERDICT_HOLD_S)
