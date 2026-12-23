@@ -98,7 +98,7 @@ class ArenaConfig(BaseModel):
     )
     # Fewer decisive reconciled votes than this -> round is \'inconclusive\',
     # never a verdict. Guards against jury-of-one "unanimous" hits.
-    min_successful_judges: int = 2
+    min_successful_judges: int = Field(default=2, ge=1)
     # Which router endpoint seats the judges. "llm" prompts chat models for a JSON
     # verdict; "decisions" asks decision models one A/B/tie choice question through
     # the Decisions API and gets a probability per option back. One mode per panel:

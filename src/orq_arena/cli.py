@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import click
+import yaml
 from loguru import logger
 from pydantic import ValidationError
 
 from .config import load_config
 from .data.prompts import load_prompts
+from .errors import UserError
 
 DEFAULT_CONFIG = "orq_arena.yaml"
 DEFAULT_PROMPTS = "prompts/starter.jsonl"
@@ -73,6 +75,33 @@ def _load_config(path: str):
         ) from None
     except ValidationError as exc:
         raise click.ClickException(_config_error(path, exc)) from None
+    except yaml.YAMLError as exc:
+        raise click.ClickException(f"{path} is not valid YAML: {exc}") from None
+
+
+def _warn_key_leaves_orq(cfg, config_path: str) -> None:
+    """Say where the key goes when a YAML nobody named sends it off orq.ai.
+
+    `rejudge` and `refresh-catalog` read ./orq_arena.yaml by default, so in
+    someone else's folder its ``gateway.base_url`` picks the host. Setting it is a
+    supported choice, hence a warning; passing --config is making that choice.
+    """
+    import os
+
+    from click.core import ParameterSource
+
+    from .config import ORQ_API_KEY_ENV, is_orq_router
+
+    source = click.get_current_context().get_parameter_source("config_path")
+    if (
+        source != ParameterSource.COMMANDLINE
+        and os.environ.get(ORQ_API_KEY_ENV)
+        and not is_orq_router(cfg.gateway.base_url)
+    ):
+        click.echo(
+            f"  ⚠ {config_path} sends {ORQ_API_KEY_ENV} to {cfg.gateway.base_url}, not to orq.ai",
+            err=True,
+        )
 
 
 def _check_credential(cfg) -> None:
@@ -115,23 +144,55 @@ def _quiet_logs() -> None:
 
 
 def _load_dotenv() -> None:
-    """Read KEY=VALUE lines from ./.env into the env (never overriding it)."""
+    """Read orq-arena's own variables from ./.env into the env (never overriding it).
+
+    The file belongs to whatever directory the command runs in, which may not be
+    the user's. So it cannot say where a key from the shell gets sent:
+    ORQ_BASE_URL counts only when the same file supplies the key. Everything else
+    is ignored, since HTTPS_PROXY and SSL_CERT_FILE could redirect it just as well.
+    """
     import os
     from pathlib import Path
+
+    from .config import ORQ_API_KEY_ENV
 
     env = Path(".env")
     if not env.is_file():
         return
+    found: dict[str, str] = {}
     for line in env.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+            found.setdefault(key.strip(), value.strip().strip("'\""))
+
+    own_key = bool(found.get(ORQ_API_KEY_ENV)) and ORQ_API_KEY_ENV not in os.environ
+    if found.get("ORQ_BASE_URL") and "ORQ_BASE_URL" not in os.environ and not own_key:
+        del found["ORQ_BASE_URL"]
+        click.echo(
+            "  ⚠ ignoring ORQ_BASE_URL from ./.env: it only applies to an ORQ_API_KEY set in "
+            "the same file. Export ORQ_BASE_URL in your shell to use it.",
+            err=True,
+        )
+    for name in (ORQ_API_KEY_ENV, "ORQ_BASE_URL", "ORQ_ARENA_THEME"):
+        if name in found:
+            os.environ.setdefault(name, found[name])
+
+
+class _Cli(click.Group):
+    """Prints a mistake the user can fix as one line, whichever command hit it."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except UserError as exc:
+            raise click.ClickException(str(exc)) from exc
 
 
 @click.group(
+    cls=_Cli,
     epilog="Docs: https://github.com/orq-ai/orq-arena/tree/master/docs · "
-    "Issues: https://github.com/orq-ai/orq-arena/issues"
+    "Issues: https://github.com/orq-ai/orq-arena/issues",
 )
 @click.version_option(package_name="orq-arena")
 def cli() -> None:
@@ -235,6 +296,7 @@ def run(
         judge_api_errors,
         judge_context_warnings,
         judge_family_overlaps,
+        judge_quorum_errors,
         referenced_models,
         surprises,
         thinking_probe,
@@ -275,6 +337,10 @@ def run(
         if rounds < 1:
             raise click.ClickException("--rounds must be >= 1")
         cfg.match.max_rounds = rounds
+    # Needs only the config, so it runs before any lookup, never mind any spend.
+    short_panels = judge_quorum_errors(cfg)
+    if short_panels:
+        raise click.ClickException("\n".join(short_panels))
     if cfg.match.max_rounds < len(prompts):
         warn(
             f"  ⚠ each match samples {cfg.match.max_rounds} of your {len(prompts)} prompts "
@@ -647,6 +713,7 @@ def rejudge(
     )
 
     cfg = _load_config(config_path)
+    _warn_key_leaves_orq(cfg, config_path)
     api = judge_api or cfg.judge_api
     catalog, _ = asyncio.run(
         fetch_catalog_covering(cfg.gateway, [*judges, *cfg.replacement_judges])
@@ -768,10 +835,9 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
     import asyncio
     from pathlib import Path
 
-    import yaml
     from click.core import ParameterSource
 
-    from .data.schemas import BattleRecord
+    from .data.schemas import load_records
     from .report import build_report_html, report_path_for
     from .tournament.driver import (
         IdentitySource,
@@ -784,11 +850,7 @@ def report_cmd(log_path: str, config_path: str, output_path: str | None) -> None
     log = Path(log_path)
     if not log.exists():
         raise click.ClickException(f"{log_path} not found")
-    records = [
-        BattleRecord.model_validate_json(line)
-        for line in log.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    records = load_records(log)
     if not records:
         raise click.ClickException(f"no rounds in {log_path}")
     manifest = read_manifest(log)
@@ -881,6 +943,7 @@ def refresh_models(config_path: str, show: bool) -> None:
     from .providers.models_list import CACHE_FILE, fetch_chat_models
 
     cfg = _load_config(config_path)
+    _warn_key_leaves_orq(cfg, config_path)
     ml = asyncio.run(fetch_chat_models(cfg.gateway, force_refresh=True))
     age = _time.time() - ml.fetched_at
     click.echo(

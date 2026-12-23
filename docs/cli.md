@@ -61,7 +61,8 @@ A few things apply across every subcommand and are only documented once, here:
 - **`.env` loading**: every invocation reads `./.env` from the current directory before
   doing anything else. **A variable already set in your shell always wins over `.env`.**
   `ORQ_API_KEY` is the only variable you have to set; `ORQ_BASE_URL` is read too, to point
-  a run at a non-production orq.ai host. It only applies while `gateway.base_url` is the orq.ai
+  a run at a non-production orq.ai host, but from `.env` only when the key comes from the same
+  file. It only applies while `gateway.base_url` is the orq.ai
   router; any other `base_url` is used as written. Details (quoting, comments,
   missing-file handling): [configuration.md](configuration.md#environment-variables).
 - **Config validation is all-or-nothing**: the *entire* `--config` file
@@ -270,8 +271,8 @@ M1 round 3: A
 M1 gpt-5.4-mini beats gemini-3.1-pro-preview
 match 1/28 done
 M2 round 1: A
-… (one line per judged round; A/B are the round's seat labels; an
-inconclusive round redraws a prompt, so round numbers can repeat)
+… (one line per judged round; A/B are the round's seat labels; a tie or
+inconclusive round uses up its prompt but not its number, so round numbers can repeat)
 M2 gpt-5.4 beats deepseek-chat
 match 2/28 done
 M3 🤝 draw
@@ -418,7 +419,7 @@ orq-arena rejudge --compare REPORT_JSON [--compare REPORT_JSON ...]
 | `--compare REPORT_JSON` | none, **repeatable** | Switches to compare mode: tabulate the given saved rejudge report JSONs side by side (see [`rejudge --compare`](#rejudge-compare)). Mutually exclusive with `--judge` (passing both stops with `--compare tabulates saved reports; drop --judge`); makes no API calls. |
 | `--criteria TEXT` | `criteria` from `--config` | Override the judging criteria for this rejudge only, doesn't touch the YAML file. |
 | `--judge-api llm\|decisions` | `judge_api` from `--config` | The endpoint the new panel answers on (see [`judge_api`](configuration.md#judges-replacement_judges-criteria-min_successful_judges-judge_api-judge_swap-judge_abstain_below)). Stand-in judges from the config that cannot answer on it are dropped, and the command prints which. A `--judge` that cannot answer on it stops the command before any spend. |
-| `--config PATH` | `orq_arena.yaml` | Supplies `gateway`, and (unless overridden) `criteria`, `judge_api`, `judge_swap`, `judge_abstain_below` (kept only when the panel answers on `decisions`), `replacement_judges`, and `min_successful_judges`. |
+| `--config PATH` | `orq_arena.yaml` | Supplies `gateway`, and (unless overridden) `criteria`, `judge_api`, `judge_swap`, `judge_abstain_below` (kept only when the panel answers on `decisions`), `replacement_judges`, and `min_successful_judges`. When this default file is used and its `gateway.base_url` is not the orq.ai router, a warning says which host gets `ORQ_API_KEY`. |
 | `--output PATH` | none, result only printed | Write the re-judged rounds to this JSONL path. |
 | `--report-json PATH` | none, result only printed | Write the run summary as JSON. |
 | `--concurrency N` | `4` | Max rounds judged at once. Each round makes one call per judge, two when `judge_swap` is on, and evaluatorq caps in-flight judge calls at 10 per process whatever this is set to. |
@@ -436,7 +437,7 @@ orq-arena rejudge --compare REPORT_JSON [--compare REPORT_JSON ...]
   pool the run actually used, never the current YAML, which may have drifted since.
   Without a manifest the CLI warns and falls back to `--config`. If exclusion leaves a
   pair with no judges at all, the command stops with
-  `every judge is a contestant in {pair}` (a raw traceback, not an `Error:` line); add a
+  `every judge is a contestant in {pair}`; add a
   neutral model to `--judge` to fix it.
 - **Small panels are fine.** The YAML's `min_successful_judges` quorum (sized for the
   original run's, typically larger, panel) is clamped down to the rejudge panel's size, so
@@ -639,8 +640,8 @@ report page -> examples/quickstart/battles.report.html
 
 It stops with an `Error:` line when the log does not exist (`{log} not found`), holds no rows
 (`no rounds in {log}`), or has no usable manifest while the config is missing or invalid
-(`… pass --config <your.yaml> …`). A log line that is not a valid record stops it with a raw
-traceback instead.
+(`… pass --config <your.yaml> …`). So does a log line that is not a valid record, and
+the message names the line.
 
 ## `annotate`
 
@@ -763,7 +764,7 @@ orq-arena refresh-catalog [--config PATH] [--show/--no-show]
 
 | Flag | Default | Effect |
 |---|---|---|
-| `--config PATH` | `orq_arena.yaml` | Only `gateway.base_url` is used (while it is the orq.ai router, `ORQ_BASE_URL` picks the host). The whole file is still validated. |
+| `--config PATH` | `orq_arena.yaml` | Only `gateway.base_url` is used (while it is the orq.ai router, `ORQ_BASE_URL` picks the host). Warns when this default file points it at another host. The whole file is still validated. |
 | `--show` / `--no-show` | `--no-show` (off) | Print every fetched model id, grouped by provider. |
 
 **Behavior notes:**
@@ -897,14 +898,9 @@ Everything you need to run `orq-arena` unattended or pipe its output:
 - **Color**: output honors the standard `NO_COLOR` and `FORCE_COLOR` environment
   variables and disables color on non-TTY streams automatically.
 - **Exit codes**: `0` success, `1` any runtime error, `2` usage error (unknown flag, bad
-  value, a path argument of `annotate`, `anchor` or `--compare` that does not exist). Most runtime errors print as `Error: …` on
-  stderr. These also exit `1` but print something else, so match on the exit code, not on
+  value, a path argument of `annotate`, `anchor` or `--compare` that does not exist). Runtime errors print as `Error: …` on
+  stderr, and one in a file names the file and line. A Python traceback means a bug. These also exit `1` but print something else, so match on the exit code, not on
   the `Error:` prefix:
-    - a raw Python traceback: a `--config` file that is not valid YAML, a missing or
-      malformed `--prompts` file, `--prompts orq:…` without `ORQ_API_KEY`, `run` without `ORQ_API_KEY`, `rejudge` on a log
-      that does not exist, `rejudge` without `ORQ_API_KEY` (after the `re-judging …` line),
-      `every judge is a contestant in …`, a log line that is not a valid record, and a votes
-      file or `--compare` report that is not valid JSON;
     - `rejudge` when the new panel decided no round (the red `no usable verdict` message);
     - `Aborted!`: declining the `run` confirmation, or Ctrl-C.
 

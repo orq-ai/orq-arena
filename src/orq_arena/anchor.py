@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .analysis.kappa import cohen_kappa_pairs
 from .data.schemas import BattleRecord
+from .errors import parse_object, read_text
 from .rejudge import outcomes_from_majorities, spearman
 from .report import _BASE_CSS, _LOGO
 from .tournament.elo import bradley_terry_mle, build_wins_matrix
@@ -91,6 +92,11 @@ header input{font:inherit;padding:4px 8px;border:var(--border);border-radius:6px
 .resp.voted{outline:3px solid var(--clay)}
 .resp pre{background:var(--gray-100);padding:10px;border-radius:var(--radius-row);overflow-x:auto}
 .resp code{font-size:12.5px;border:none;padding:1px 4px}
+.resp ul,.resp ol{padding-left:24px} .resp li>p{margin:0}
+.resp .scroll{overflow-x:auto}
+.resp table{border-collapse:collapse;font-size:14px}
+.resp th,.resp td{border:var(--border);padding:6px 10px;text-align:left;vertical-align:top}
+.resp hr{border:none;border-top:var(--border);margin:16px 0}
 .bar{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:var(--border);
   display:flex;gap:10px;justify-content:center;padding:12px;flex-wrap:wrap}
 .bar button{font:inherit;padding:8px 18px;border:var(--border);border-radius:var(--radius-row);
@@ -146,28 +152,74 @@ function persist(){
 }
 
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function md(text){
-  const out=[]; const lines=esc(text).split('\n'); let i=0;
-  function inline(s){return s
-    .replace(/`([^`]+)`/g,'<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
-    .replace(/\*([^*]+)\*/g,'<i>$1</i>');}
-  while(i<lines.length){
-    const l=lines[i];
-    if(l.startsWith('```')){const buf=[];i++;
-      while(i<lines.length&&!lines[i].startsWith('```')){buf.push(lines[i]);i++;}
-      i++; out.push('<pre><code>'+buf.join('\n')+'</code></pre>'); continue;}
-    const h=l.match(/^(#{1,4}) (.*)/);
-    if(h){const n=h[1].length+2;out.push('<h'+n+'>'+inline(h[2])+'</h'+n+'>');i++;continue;}
-    if(/^[-*] /.test(l)){const buf=[];
-      while(i<lines.length&&/^[-*] /.test(lines[i])){buf.push('<li>'+inline(lines[i].slice(2))+'</li>');i++;}
-      out.push('<ul>'+buf.join('')+'</ul>');continue;}
-    if(/^\d+\. /.test(l)){const buf=[];
-      while(i<lines.length&&/^\d+\. /.test(lines[i])){buf.push('<li>'+inline(lines[i].replace(/^\d+\. /,''))+'</li>');i++;}
-      out.push('<ol>'+buf.join('')+'</ol>');continue;}
-    if(l.trim()===''){i++;continue;}
-    const buf=[]; while(i<lines.length&&lines[i].trim()!==''){buf.push(inline(lines[i]));i++;}
-    out.push('<p>'+buf.join('<br>')+'</p>');
+// Escape first, then format: every tag on the page is one written here.
+function md(text){return blocks(esc(text).split(/\r?\n/));}
+const FENCE=/^\s*```[^`]*$/, HEADING=/^(#{1,6}) +(.*)/, RULE=/^\s*([-*_])( *\1){2,}\s*$/,
+  ITEM=/^(\s*)([-*+]|\d{1,9}[.)]) +(.*)/, TABLE_SEP=/^\s*\|?( *:?-+:? *\|)+( *:?-+:?)?\s*$/;
+function inline(s){return s
+  .replace(/`([^`]+)`/g,'<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
+  .replace(/\*([^*]+)\*/g,'<i>$1</i>');}
+function indent(l){return l.search(/\S/);}
+function dedent(ls){
+  const n=Math.min(...ls.filter(l=>l.trim()).map(indent));
+  return ls.map(l=>l.slice(n));
+}
+function isTable(ls,i){return ls[i].includes('|')&&i+1<ls.length&&TABLE_SEP.test(ls[i+1]);}
+function row(l,tag){
+  return '<tr>'+l.trim().replace(/^\|/,'').replace(/\|$/,'').split(/(?<!\\)\|/)
+    .map(c=>'<'+tag+'>'+inline(c.trim().replace(/\\\|/g,'|'))+'</'+tag+'>').join('')+'</tr>';
+}
+// Only a bullet or "1." may cut a paragraph short, so a wrapped "2019. " stays prose.
+function startsBlock(ls,i){
+  const l=ls[i];
+  return FENCE.test(l)||HEADING.test(l)||RULE.test(l)||/^\s*([-*+]|1[.)]) /.test(l)||isTable(ls,i);
+}
+function skipBlank(ls,i){while(i<ls.length&&!ls[i].trim())i++;return i;}
+// One list from line i: an item owns the lines indented under it, nested lists included.
+function list(ls,i){
+  const first=ls[i].match(ITEM), depth=first[1].length, tag=/\d/.test(first[2])?'ol':'ul';
+  let html='';
+  while(i<ls.length){
+    const m=ls[i].match(ITEM);
+    if(!m||RULE.test(ls[i])||m[1].length>depth||/\d/.test(m[2])!==(tag==='ol'))break;
+    const body=[]; i++;
+    while(i<ls.length){
+      const j=skipBlank(ls,i);
+      if(j===ls.length)break;
+      if(indent(ls[j])<=depth&&(j>i||ITEM.test(ls[j])||startsBlock(ls,j)))break;
+      while(i<=j)body.push(ls[i++]);
+    }
+    html+='<li>'+blocks([m[3],...dedent(body)])+'</li>';
+    const next=skipBlank(ls,i);
+    if(next<ls.length&&ITEM.test(ls[next]))i=next;
+  }
+  const start=tag==='ol'?' start="'+parseInt(first[2],10)+'"':'';
+  return ['<'+tag+start+'>'+html+'</'+tag+'>',i];
+}
+function blocks(ls){
+  const out=[]; let i=0;
+  while(i<ls.length){
+    const l=ls[i], h=l.match(HEADING);
+    if(!l.trim()){i++;}
+    else if(FENCE.test(l)){
+      const buf=[]; i++;
+      while(i<ls.length&&!/^\s*```\s*$/.test(ls[i]))buf.push(ls[i++]);
+      i++; out.push('<pre><code>'+buf.join('\n')+'</code></pre>');
+    }
+    else if(h){const n=Math.min(6,h[1].length+2);out.push('<h'+n+'>'+inline(h[2])+'</h'+n+'>');i++;}
+    else if(RULE.test(l)){out.push('<hr>');i++;}
+    else if(isTable(ls,i)){
+      let t='<thead>'+row(l,'th')+'</thead><tbody>'; i+=2;
+      while(i<ls.length&&ls[i].includes('|'))t+=row(ls[i++],'td');
+      out.push('<div class="scroll"><table>'+t+'</tbody></table></div>');
+    }
+    else if(ITEM.test(l)){const [html,next]=list(ls,i);out.push(html);i=next;}
+    else{
+      const buf=[inline(ls[i++])];
+      while(i<ls.length&&ls[i].trim()&&!startsBlock(ls,i))buf.push(inline(ls[i++]));
+      out.push('<p>'+buf.join('<br>')+'</p>');
+    }
   }
   return out.join('');
 }
@@ -393,7 +445,7 @@ class VoteSet:
 def load_votes(paths: list[str | Path]) -> list[VoteSet]:
     sets: list[VoteSet] = []
     for p in paths:
-        data = json.loads(Path(p).read_text(encoding="utf-8"))
+        data = parse_object(read_text(p), str(p))
         votes = {k: v for k, v in (data.get("votes") or {}).items() if v in _DECISIVE}
         sets.append(
             VoteSet(

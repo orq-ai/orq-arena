@@ -236,3 +236,70 @@ def test_rejudge_on_decisions_drops_chat_stand_ins_and_blocks_chat_judges(projec
     blocked = CliRunner().invoke(cli, [*args, "--judge", "p/chat-judge"])
     assert blocked.exit_code != 0 and "do not serve the Decisions API" in blocked.output
     assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("judges", "says"),
+    [
+        # cand-a judges and plays. In a bigger pool the matches without it seat
+        # both judges, so the run paid for those before crashing on this one.
+        (["p/cand-a", "p/judge-1"], "cand-a vs cand-b (1 left)"),
+        (["p/judge-1"], "1 distinct judge(s)"),
+        (["p/judge-1", "p/judge-1"], "1 distinct judge(s)"),
+        (["p/cand-a", "p/cand-b"], "cand-a vs cand-b (0 left)"),
+    ],
+)
+def test_a_panel_that_cannot_reach_quorum_stops_run_before_it_spends(
+    project, monkeypatch, judges, says
+):
+    async def _no_run(**_kw):
+        raise AssertionError("the run started with a panel that cannot reach quorum")
+
+    monkeypatch.setattr("orq_arena.headless.run_headless", _no_run)
+    pool = CONFIG.split("judges:")[0]
+    (project / "arena.yaml").write_text(
+        pool + "judges:\n" + "".join(f"  - {j}\n" for j in judges), encoding="utf-8"
+    )
+    result = _invoke_run(monkeypatch, (True, ""))
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # a clean error, not a traceback
+    assert "min_successful_judges" in result.output
+    assert says in " ".join(result.output.split())
+
+
+def test_a_lone_neutral_judge_runs_with_a_quorum_of_one(project, monkeypatch):
+    """The check compares against the configured quorum, it does not demand two."""
+    (project / "arena.yaml").write_text(
+        CONFIG.replace("  - p/judge-1\n", "  - p/cand-a\n") + "min_successful_judges: 1\n",
+        encoding="utf-8",
+    )
+    started = []
+
+    async def _run(**kw):
+        started.append(kw)
+        raise SystemExit(0)
+
+    monkeypatch.setattr("orq_arena.headless.run_headless", _run)
+    result = _invoke_run(monkeypatch, (True, ""))
+    assert started, result.output
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "orq_arena.yaml",
+        *(
+            f"configs/{n}.yaml"
+            for n in ("budget_8", "frontier_8", "frontier_16", "reasoning_arena")
+        ),
+        "examples/quickstart/config.yaml",
+    ],
+)
+def test_every_shipped_config_seats_a_quorum(path):
+    from pathlib import Path
+
+    from orq_arena.config import load_config
+    from orq_arena.preflight import judge_quorum_errors
+
+    assert judge_quorum_errors(load_config(Path(__file__).parent.parent / path)) == []

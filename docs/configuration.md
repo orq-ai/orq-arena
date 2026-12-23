@@ -27,7 +27,7 @@ cp .env.example .env
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `ORQ_API_KEY` | Required for live runs | (none) | The only secret orq-arena needs. Every candidate, judge, and preflight-probe call goes through the orq.ai router gateway with this one key; the run fails up front with `ORQ_API_KEY is not set.` followed by `orq api-keys create --name orq-arena`, preceded by `orq auth login` when the CLI is not already logged in. A key that is set but rejected by the router is caught by the preflight credential probe, before the run spends anything. Create one in your workspace settings, as [`.env.example`](https://github.com/orq-ai/orq-arena/blob/master/.env.example) points to, or per the [API keys guide](https://docs.orq.ai/docs/ai-studio/organization/api-keys). |
-| `ORQ_BASE_URL` | No | `https://my.orq.ai` | Points completions, the credential probe **and** the model/price catalog at a different orq.ai host (staging, a proxy). Honoured only while `gateway.base_url` names the orq router (the default, or its older spelling `https://api.orq.ai/v3/router`): setting any other URL in the YAML is a bring-your-own-endpoint opt-out that wins outright, so the run can never be split between two hosts. Not read from `.env.example`; export it yourself when you need it. |
+| `ORQ_BASE_URL` | No | `https://my.orq.ai` | Points completions, the credential probe **and** the model/price catalog at a different orq.ai host (staging, a proxy). Honoured only while `gateway.base_url` names the orq router (the default, or its older spelling `https://api.orq.ai/v3/router`): setting any other URL in the YAML is a bring-your-own-endpoint opt-out that wins outright, so the run can never be split between two hosts. Export it yourself when you need it, or set it in `.env` next to the key it belongs to (see [`.env` loading](#env-loading)). |
 | `ORQ_ARENA_THEME` | No | `orq-arena` | Colour theme of the live TUI (`--tui`). The other built-in theme is `crt-neon`; it is also reachable from the TUI's command palette. |
 | `CI` | No | (unset) | When set to any non-empty value, `run --open` and `annotate` never open a browser tab (`annotate --serve` still opens its local URL). They already skip it when stdout is not a terminal. |
 
@@ -42,9 +42,17 @@ Notes:
 ### `.env` loading
 
 Every CLI invocation reads `./.env` once before any subcommand runs. It parses `KEY=VALUE`
-lines (skipping blanks and `#` comments, stripping surrounding quotes) and loads them with
-`os.environ.setdefault`, so **the real shell environment always wins**; `.env` only fills in
-what the shell hasn't set. A missing `.env` is silently fine.
+lines (skipping blanks and `#` comments, stripping surrounding quotes). **The real shell
+environment always wins**; `.env` only fills in what the shell hasn't set. A missing `.env` is
+silently fine.
+
+Only three variables are read from the file; anything else in it is ignored:
+
+- `ORQ_API_KEY` and `ORQ_ARENA_THEME`.
+- `ORQ_BASE_URL`, but only when the `ORQ_API_KEY` in use comes from the same file. Otherwise it
+  is ignored with a warning. This stops a `.env` in a folder you did not write from sending the
+  key in your shell to another host. To combine a key from your shell with another host, export
+  both.
 
 `.env` is git-ignored; `.env.example` is the committed template with `ORQ_API_KEY=` blank.
 
@@ -221,17 +229,16 @@ in that file), those belong in `configs/reasoning_arena.yaml` instead.
 | `judges` | `list[str]` | (required, non-empty) | Router model ids forming the base judge panel handed to evaluatorq's `llm_jury_pairwise(judges=...)` (`make_jury`, `src/orq_arena/judging.py`). Must be non-empty, `ArenaConfig._validate` raises `ValueError("Judge panel is empty")` otherwise. Each judge votes on both seat orderings of every round, or on one when `judge_swap` is off. |
 | `replacement_judges` | `list[str]` | `[]` | Neutral stand-ins promoted when a primary judge errors mid-run (`llm_jury_pairwise(replacement_judges=...)`). |
 | `criteria` | `str` | `"Accuracy and correctness, helpfulness and completeness, clarity, and relevance to the prompt."` | Free-text criteria string every judge is given, what the jury is asked to judge on. Can be overridden for a single re-judge without editing the YAML via `orq-arena rejudge ... --criteria "..."`. |
-| `min_successful_judges` | `int` | `2` | Minimum number of decisive reconciled votes required for a round to produce a real verdict. Fewer than this, and the round is `inconclusive`: dropped from the rating, and its prompt is used up, not replaced (a match draws `max_rounds` prompts and no more). A guard against a "jury of one" deciding a round. |
+| `min_successful_judges` | `int` | `2` | Minimum number of decisive reconciled votes required for a round to produce a real verdict. Fewer than this, and the round is `inconclusive`: dropped from the rating, and its prompt is used up, not replaced (a match draws `max_rounds` prompts and no more). A guard against a "jury of one" deciding a round. At least 1, and no more than the judges left once a match's own contestants are excluded; `run` checks this in preflight. |
 | `judge_api` | `"llm"` or `"decisions"` | `"llm"` | Which router endpoint the judges answer on. `llm` prompts chat models for a JSON verdict with a written reason. `decisions` asks decision models one A/B/tie question through the orq.ai [Decisions API](https://docs.orq.ai/ai-gateway/features/decisions) and gets a probability per option back, billed on input tokens only. One mode per panel: the catalog marks some chat models (claude-haiku-4-5, gpt-oss) as decision-capable too, so the mode, not the model id, decides the endpoint. A judge that cannot answer on the chosen endpoint stops the run in preflight, before any spend; in decisions mode the preflight also checks that the key may call the Decisions API. See [the research note](research/llm-judges-vs-decision-models.md) for how the two compare. |
 | `judge_swap` | `bool` | `true` | Show each judge both seat orders (A then B, B then A) and throw out a vote that flips. Off halves the judge calls, and the report then says position bias was not measured. |
 | `judge_abstain_below` | `float` or `null` | `null` | Decisions mode only (the config refuses it otherwise), and strictly between 0 and 1. A vote whose winning option has a lower probability than this becomes an abstention, the same as a flipped vote. Off by default: a floor raises agreement on the rounds that stay decided but leaves fewer of them. |
 
 **Self-judge exclusion:** per match, any judge whose `model_id` matches either contestant's
 `model_id` is filtered out of that match's panel (`panel = [m for m in cfg.judges if m not in
-contestants]`, `Battle.__init__`), and the same filter applies to `replacement_judges`. If that empties the panel entirely, `Battle.__init__` raises
-`ValueError("Every judge is a contestant in ..., add a neutral judge to the config.")`: a
-small `judges` list can strand a specific pairing if both models in that match are also
-configured as judges elsewhere in the config.
+contestants]`, `Battle.__init__`), and the same filter applies to `replacement_judges`. If that leaves any match with
+fewer judges than `min_successful_judges`, `run` stops in preflight, before any spend, and names
+the matches: add judges from outside the pool, or lower `min_successful_judges`.
 
 **Family overlap warning:** the preflight also warns when a judge shares a provider prefix with
 any candidate (`judge_family_overlaps`, `src/orq_arena/preflight.py`), and the run manifest
@@ -297,11 +304,11 @@ Settings that cause a hard failure (config load or first live call) if absent or
 - Any `candidates[].reasoning.thinking.budget_tokens` must be strictly less than that candidate's
   effective `max_tokens` (own override or `gateway.candidate_max_tokens`), or config loading fails.
 - `ORQ_API_KEY` must be set in the real environment,
-  not required to *load* the YAML, but the gateway raises `RuntimeError` the moment any live
+  not required to *load* the YAML, but the command stops with an error the moment any live
   call is attempted (`orq-arena run`, `rejudge`). Not needed for `orq-arena pool`, `report`,
   `annotate`, `anchor`, or `refresh-catalog`.
-- At least one configured judge must not be a contestant in a given match, or that match raises
-  `ValueError` at battle start.
+- Every match needs at least `min_successful_judges` judges that are not playing in it, or `run`
+  stops in preflight.
 
 Everything else is a Pydantic default and safe to omit from the YAML entirely:
 
