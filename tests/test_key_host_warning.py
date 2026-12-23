@@ -42,4 +42,4 @@ def test_the_warning_comes_before_the_first_request(
 
     result = CliRunner().invoke(cli, [*argv, *flags])
     assert isinstance(result.exception, _Reached)
-    assert ("elsewhere.example" in result.output) is warns
+    assert ("not to orq.ai" in result.output) is warns

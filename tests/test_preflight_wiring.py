@@ -268,6 +268,38 @@ def test_a_panel_that_cannot_reach_quorum_stops_run_before_it_spends(
     assert says in " ".join(result.output.split())
 
 
+def _quorum_error(n_candidates: int, judges: list[str], quorum: int) -> str:
+    from orq_arena.config import ArenaConfig
+    from orq_arena.preflight import judge_quorum_errors
+
+    pool = [{"model_id": f"p/c{i}"} for i in range(n_candidates)]
+    cfg = {"candidates": pool, "judges": judges, "min_successful_judges": quorum}
+    [error] = judge_quorum_errors(ArenaConfig.model_validate(cfg))
+    return error
+
+
+def test_the_quorum_error_names_the_competing_judges_and_counts_the_matches():
+    error = _quorum_error(5, ["p/c0", "q/j"], 2)
+    assert "these models judge and compete: p/c0." in error  # not q/j
+    assert "c0 vs c1 (1 left), c0 vs c2 (1 left), c0 vs c3 (1 left) and 1 more." in error
+    assert error.endswith("Add judges from outside the pool, or lower min_successful_judges.")
+
+
+def test_a_match_with_no_judge_left_is_not_told_to_lower_the_quorum():
+    error = _quorum_error(2, ["p/c0"], 1)
+    assert "(0 left)" in error and error.endswith("Add judges from outside the pool.")
+
+
+def test_a_short_panel_stops_run_before_the_prompts_are_fetched(project, monkeypatch):
+    def _fetch(_path):
+        raise AssertionError("fetched the prompts first")
+
+    monkeypatch.setattr("orq_arena.cli.load_prompts", _fetch)
+    text = (project / "arena.yaml").read_text(encoding="utf-8").split("judges:")[0]
+    (project / "arena.yaml").write_text(text + "judges: [p/judge-1]\n", encoding="utf-8")
+    assert "1 distinct judge(s)" in _invoke_run(monkeypatch, (True, "")).output
+
+
 def test_a_lone_neutral_judge_runs_with_a_quorum_of_one(project, monkeypatch):
     """The check compares against the configured quorum, it does not demand two."""
     (project / "arena.yaml").write_text(

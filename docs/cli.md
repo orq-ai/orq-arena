@@ -893,7 +893,7 @@ Everything you need to run `orq-arena` unattended or pipe its output:
   variables and disables color on non-TTY streams automatically.
 - **Exit codes**: `0` success, `1` any runtime error, `2` usage error (unknown flag, bad
   value, a path argument of `annotate`, `anchor` or `--compare` that does not exist). Runtime errors print as `Error: …` on
-  stderr, and one in a file names the file and line. A Python traceback means a bug. These also exit `1` but print something else, so match on the exit code, not on
+  stderr, and one in a file names the file and line. These also exit `1` but print something else, so match on the exit code, not on
   the `Error:` prefix:
     - `rejudge` when the new panel decided no round (the red `no usable verdict` message);
     - `Aborted!`: declining the `run` confirmation, or Ctrl-C.

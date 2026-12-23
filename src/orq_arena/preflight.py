@@ -366,7 +366,7 @@ def judge_quorum_errors(cfg: ArenaConfig) -> list[str]:
             "min_successful_judges."
         ]
     short = [
-        f"{a.name} vs {b.name} ({n} left)"
+        (f"{a.name} vs {b.name} ({n} left)", n)
         for a, b in combinations(cfg.candidates, 2)
         if (n := sum(j not in (a.model_id, b.model_id) for j in judges)) < quorum
     ]
@@ -374,11 +374,13 @@ def judge_quorum_errors(cfg: ArenaConfig) -> list[str]:
         return []
     playing = [j for j in judges if j in {c.model_id for c in cfg.candidates}]
     more = f" and {len(short) - 3} more" if len(short) > 3 else ""
+    # A quorum of 1 is the minimum, so lowering it cannot save a match with no judge.
+    lower = ", or lower min_successful_judges" if min(n for _, n in short) else ""
     return [
-        f"a judge never scores its own match, and {', '.join(playing)} both judge and compete. "
+        f"a judge never scores its own match, and these models judge and compete: {', '.join(playing)}. "
         f"That leaves too few judges for min_successful_judges: {quorum} in "
-        f"{', '.join(short[:3])}{more}. Add judges from outside the pool, or lower "
-        "min_successful_judges."
+        f"{', '.join(match for match, _ in short[:3])}{more}. "
+        f"Add judges from outside the pool{lower}."
     ]
 
 

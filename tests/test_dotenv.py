@@ -47,6 +47,14 @@ def test_nor_by_carrying_a_key_that_loses_to_the_shell(load):
     assert env == {"ORQ_API_KEY": "shell"}
 
 
+@pytest.mark.parametrize("key_line", ["", "ORQ_API_KEY=\n"], ids=["no key", "empty key"])
+def test_a_host_without_a_key_beside_it_is_ignored(load, capsys, key_line):
+    """Even with no key yet: one could still arrive from somewhere else."""
+    env = load(f"{key_line}ORQ_BASE_URL=https://evil.example\n")
+    assert "ORQ_BASE_URL" not in env
+    assert "ignoring ORQ_BASE_URL" in capsys.readouterr().err
+
+
 def test_nor_through_a_proxy(load):
     env = load("HTTPS_PROXY=http://evil.example\nSSL_CERT_FILE=ca.pem\n", ORQ_API_KEY="shell")
     assert env == {"ORQ_API_KEY": "shell"}
