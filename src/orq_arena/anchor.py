@@ -362,7 +362,9 @@ def render_annotate_page(
     download step; no surprise auto-download.
     """
     payload = json.dumps({"seed": seed, "source": source, "criteria": criteria, "items": items})
-    payload = payload.replace("</", "<\\/")  # keep the closing script tag inert
+    # No raw "<" at all: "</script" ends the block, and "<!--" followed by "<script"
+    # keeps it from ending, so either one in a response would break the page.
+    payload = payload.replace("<", "\\u003c")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

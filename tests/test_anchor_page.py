@@ -43,3 +43,15 @@ def test_page_has_round_navigator():
     assert page.count('id="nav"') == 1 and page.count('id="legend"') == 1
     for token in ("buildNav", "nextUnvoted", "skipped"):
         assert token in page
+
+
+def test_no_response_can_break_out_of_the_data_block():
+    import json
+    import re
+
+    text = "<!-- <script> </script> done"
+    items = [i | {"a": text, "b": text} for i in annotation_items(RECORDS, seed=7)]
+    page = render_annotate_page(items, seed=7, source="battles.jsonl")
+    data = re.search(r"<script[^>]*id=[\"']?data[^>]*>(.*?)</script>", page, re.S)
+    assert data and "<" not in data[1]
+    assert json.loads(data[1])["items"] == items  # the rater still sees the text as written
