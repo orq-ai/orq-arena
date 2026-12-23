@@ -419,7 +419,7 @@ orq-arena rejudge --compare REPORT_JSON [--compare REPORT_JSON ...]
 | `--compare REPORT_JSON` | none, **repeatable** | Switches to compare mode: tabulate the given saved rejudge report JSONs side by side (see [`rejudge --compare`](#rejudge-compare)). Mutually exclusive with `--judge` (passing both stops with `--compare tabulates saved reports; drop --judge`); makes no API calls. |
 | `--criteria TEXT` | `criteria` from `--config` | Override the judging criteria for this rejudge only, doesn't touch the YAML file. |
 | `--judge-api llm\|decisions` | `judge_api` from `--config` | The endpoint the new panel answers on (see [`judge_api`](configuration.md#judges-replacement_judges-criteria-min_successful_judges-judge_api-judge_swap-judge_abstain_below)). Stand-in judges from the config that cannot answer on it are dropped, and the command prints which. A `--judge` that cannot answer on it stops the command before any spend. |
-| `--config PATH` | `orq_arena.yaml` | Supplies `gateway`, and (unless overridden) `criteria`, `judge_api`, `judge_swap`, `judge_abstain_below` (kept only when the panel answers on `decisions`), `replacement_judges`, and `min_successful_judges`. |
+| `--config PATH` | `orq_arena.yaml` | Supplies `gateway`, and (unless overridden) `criteria`, `judge_api`, `judge_swap`, `judge_abstain_below` (kept only when the panel answers on `decisions`), `replacement_judges`, and `min_successful_judges`. When this default file is used and its `gateway.base_url` is not the orq.ai router, a warning says which host gets `ORQ_API_KEY`. |
 | `--output PATH` | none, result only printed | Write the re-judged rounds to this JSONL path. |
 | `--report-json PATH` | none, result only printed | Write the run summary as JSON. |
 | `--concurrency N` | `4` | Max rounds judged at once. Each round makes one call per judge, two when `judge_swap` is on, and evaluatorq caps in-flight judge calls at 10 per process whatever this is set to. |
@@ -758,7 +758,7 @@ orq-arena refresh-catalog [--config PATH] [--show/--no-show]
 
 | Flag | Default | Effect |
 |---|---|---|
-| `--config PATH` | `orq_arena.yaml` | Only `gateway.base_url` is used (while it is the orq.ai router, `ORQ_BASE_URL` picks the host). The whole file is still validated. |
+| `--config PATH` | `orq_arena.yaml` | Only `gateway.base_url` is used (while it is the orq.ai router, `ORQ_BASE_URL` picks the host). Warns when this default file points it at another host. The whole file is still validated. |
 | `--show` / `--no-show` | `--no-show` (off) | Print every fetched model id, grouped by provider. |
 
 **Behavior notes:**
