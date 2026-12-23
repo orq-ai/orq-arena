@@ -130,3 +130,35 @@ def test_a_panel_of_contestants_stops_before_the_first_judge_call(project, monke
     assert "every judge is a contestant" in f"{result.exception} {result.output}"
     assert jury.calls == 0
     assert not (project / "out.jsonl.partial").exists()
+
+
+@pytest.mark.parametrize("output", ["battles.jsonl", "./sub/../battles.jsonl"])
+def test_a_voided_round_never_overwrites_the_source_log(project, monkeypatch, output):
+    """Later reads skip voided rows, so the recorded verdict would be gone for good."""
+    (project / "sub").mkdir()
+    before = (project / "battles.jsonl").read_text(encoding="utf-8")
+    result = _rejudge(monkeypatch, _Jury("q2", RuntimeError("boom")), output=output)
+
+    assert result.exit_code == 1
+    assert (project / "battles.jsonl").read_text(encoding="utf-8") == before
+    assert [r["winner"] for r in _rows(project / "battles.jsonl.partial")].count("void") == 1
+    assert "left as it was" in result.output and "battles.jsonl.partial" in result.output
+
+
+def test_a_clean_rejudge_may_replace_the_source_log(project, monkeypatch):
+    result = _rejudge(monkeypatch, _Jury(), output="battles.jsonl")
+
+    assert result.exit_code == 0, result.output
+    assert {r["winner"] for r in _rows(project / "battles.jsonl")} == {"a"}
+
+
+def test_a_voided_round_is_counted_as_voided_not_as_changed(project, monkeypatch):
+    monkeypatch.setattr(
+        judging_mod, "llm_jury_pairwise", lambda **_kw: _Jury("q2", RuntimeError("boom"))
+    )
+    args = "rejudge battles.jsonl --config arena.yaml --judge p/j1 --report-json r.json"
+    result = CliRunner().invoke(cli, args.split())
+
+    assert result.exit_code == 0, result.output
+    report = json.loads((project / "r.json").read_text(encoding="utf-8"))
+    assert (report["voided"], report["changed_verdicts"]) == (1, N - 1)

@@ -216,8 +216,11 @@ async def rejudge_run(
     old_rank = _ranking(old_outcomes, models)
     new_rank = _ranking(new_outcomes, models)
 
+    # A voided round has no new verdict, so it cannot have changed one.
     changed = sum(
-        1 for rec, c in zip(records, comparisons, strict=True) if rec.majority_verdict != c.winner
+        1
+        for rec, row in zip(records, rows, strict=True)
+        if not row.error and rec.majority_verdict != row.majority_verdict
     )
     return {
         "comparisons": comparisons,
@@ -367,6 +370,7 @@ def save_report_json(path: str | Path, result: dict) -> None:
     payload = {
         "total": result["total"],
         "decisive": decisive,
+        "voided": len(result["errors"]),
         "changed_verdicts": result["changed_verdicts"],
         "spearman": result["spearman"] if decisive else None,
         "old_ranking": result["old_ranking"],

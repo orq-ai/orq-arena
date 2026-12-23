@@ -37,6 +37,7 @@ def _result(*, decisive: int, total: int = 30) -> dict:
     return {
         "total": total,
         "decisive": decisive,
+        "errors": [],
         "changed_verdicts": 0,
         "spearman": 1.0,
         "old_ranking": ranking,

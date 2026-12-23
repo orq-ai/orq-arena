@@ -701,6 +701,8 @@ def rejudge(
     if not judges:
         raise click.ClickException("pass --judge <model> (repeatable), or --compare <report.json>")
 
+    from pathlib import Path
+
     from .data.log import BattleLog
     from .preflight import answers_on, judge_api_errors
     from .providers.models_list import fetch_catalog_covering
@@ -784,20 +786,33 @@ def rejudge(
             f"first: {result['errors'][0]}",
             err=True,
         )
+    kept_source = False
     if partial and output_path:
         # Completion order while running; the source log's order once complete.
         partial.path.write_text(
             "".join(row.model_dump_json() + "\n" for row in result["rows"]), encoding="utf-8"
         )
-        partial.path.replace(output_path)
-        click.echo(f"re-judged rounds -> {output_path}")
+        # A voided row is skipped by every later read, so writing one over the
+        # source log would lose that round's recorded verdict for good.
+        kept_source = bool(result["errors"]) and (
+            Path(output_path).exists() and Path(output_path).samefile(log_path)
+        )
+        if kept_source:
+            click.echo(
+                f"  ⚠ {log_path} left as it was, so the voided rounds keep their recorded "
+                f"verdicts; re-judged rounds -> {partial.path}",
+                err=True,
+            )
+        else:
+            partial.path.replace(output_path)
+            click.echo(f"re-judged rounds -> {output_path}")
     if report_json:
         save_report_json(report_json, result)
         click.echo(f"summary -> {report_json}")
     # After the files are written, so a collapsed run still leaves its evidence,
     # but never exits 0: a caller that only checks the status code was told a
-    # dead panel had succeeded.
-    if not result["decisive"]:
+    # dead panel had succeeded. Nor does a run that could not write its --output.
+    if not result["decisive"] or kept_source:
         raise SystemExit(1)
 
 

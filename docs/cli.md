@@ -469,15 +469,19 @@ orq-arena rejudge --compare REPORT_JSON [--compare REPORT_JSON ...]
   does not touch `--output`. The next rejudge to the same `--output` overwrites it.
 - **A jury that raises voids its own round only**, the same rule as a live run. The row gets
   `winner: "void"` and the reason in `error`, the round counts as undecided, and a warning
-  says how many rounds were voided.
+  says how many rounds were voided. If `--output` is the source log itself, a run with a
+  voided round leaves the log alone, keeps the new rows in `<output>.partial` and exits `1`:
+  later commands skip voided rows, so the recorded verdict would be lost.
 - **`--report-json`** writes the fields below. `decisive` counts the rounds the new panel
   decided (ties included). When it is `0`, `spearman` and `new_ranking` are `null`, so
-  `--compare` never scores a dead panel.
+  `--compare` never scores a dead panel. `voided` counts the rounds whose jury raised; they
+  are not in `changed_verdicts`.
 
   ```json
   {
     "total": 0,
     "decisive": 0,
+    "voided": 0,
     "changed_verdicts": 0,
     "spearman": 0.0,
     "old_ranking": ["..."],
