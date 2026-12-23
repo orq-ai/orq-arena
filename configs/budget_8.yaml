@@ -1,25 +1,30 @@
 # Budget pool: 8 small/fast models, one per provider. "Which cheap model wins
 # on my prompts?" for the workloads where you won't pay frontier prices.
 #
-# Coherent tier: the small/fast end of the Artificial Analysis intelligence
-# index (source: orquesta-web autorouter-intelligence). Maximum provider
-# diversity, one model each from openai, google, deepseek, mistral, xai, cohere,
-# alibaba, anthropic. Every id is verified to actually respond in the reference
-# workspace. The preflight thinking-probe reports each model's reasoning status.
+# The small, fast end of each provider's range, one model each from openai, google,
+# deepseek, mistral, xai, cohere, alibaba and anthropic. Every id answered in the
+# reference workspace on 2026-12-23. No `reasoning:` keys: each model runs at its
+# vendor default, and the preflight thinking probe reports what each one did.
 #
 # Run: orq-arena run --config configs/budget_8.yaml --prompts your_prompts.jsonl
 
+# One shared cap, twice the code default: at 2048 claude-haiku-5-5 was cut off in 6
+# of 24 answers (2026-12-23), and judges punish a cut-off answer. Models that think
+# at length carry a higher cap of their own. A cap is a ceiling, not a target.
+gateway:
+  candidate_max_tokens: 4096
+
 candidates:
-  - model_id: openai/gpt-5.4-mini                       # AA 16.6 (non-reasoning)
-  - model_id: google/gemini-3.7-flash                   # replaced gemini-2.5-flash (deprecated 2026-10-20); thinks by default
-    max_tokens: 4096                                    # about 1,000 reasoning tokens per answer, and it ran to 1,963 of 2048
-  - model_id: deepseek/deepseek-flash                   # replaced deepseek-chat (no longer served); V4 Flash, always thinks
-    max_tokens: 8000                                    # up to about 4,200 reasoning tokens per answer; empty answers at 2048
-  - model_id: mistral/mistral-small-2603                # AA ~12-20
-  - model_id: xai/grok-4-1-fast                         # AA 16.9 (non-reasoning)
-  - model_id: cohere/command-a-03-2025                  # AA ~8-29 (Command A)
-  - model_id: alibaba/qwen3.5-flash                     # small alibaba; thinks by design
-  - model_id: anthropic/claude-haiku-4-5-20251001
+  - model_id: openai/gpt-5.6-luna
+  - model_id: google/gemini-3.8-flash                   # thinks by default
+  - model_id: deepseek/deepseek-flash                   # always thinks
+    max_tokens: 8000                                    # up to about 4,200 reasoning tokens per answer
+  - model_id: mistral/mistral-small-2603
+  - model_id: xai/grok-4-1-fast                         # still xAI's cheap tier; grok-4.5 to 4.7 cost 10x or more
+  - model_id: cohere/command-a-03-2025
+  - model_id: alibaba/qwen3.8-flash                     # always thinks
+    max_tokens: 8000                                    # reached 5,571 output tokens on one starter prompt
+  - model_id: anthropic/claude-haiku-5-5                # thinks when it decides to
 
 # Decision-model panel, see docs/research/llm-judges-vs-decision-models.md.
 judge_api: decisions

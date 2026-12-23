@@ -127,10 +127,9 @@ file:
 ```yaml
 # orq_arena.yaml (trimmed to the essentials)
 candidates:                # the model pool: router model ids, any size >= 2
-  - model_id: anthropic/claude-sonnet-4-6
-  - model_id: openai/gpt-5.4
+  - model_id: anthropic/claude-opus-4-8
   - model_id: mistral/mistral-medium-2604
-  - model_id: google/gemini-3.5-flash
+  - model_id: google/gemini-3.8-flash
     reasoning: { thinking: { type: disabled } }   # per-model overrides inline
 
 judge_api: decisions       # decision models: one A/B/tie question, a probability each

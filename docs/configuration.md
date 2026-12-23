@@ -64,7 +64,7 @@ Only three variables are read from the file; anything else in it is ignored:
 |---|---|
 | `orq_arena.yaml` | The default model pool + rules, shipped at the project root. It is the `--config` default (`DEFAULT_CONFIG = "orq_arena.yaml"` in `src/orq_arena/cli.py`) only for `rejudge`, `report` and `refresh-catalog`; `run` and `pool` need `--config` spelled out. Ships 8 candidates, uniform thinking-**OFF**, so the ELO compares models rather than vendor default reasoning settings. |
 | `configs/reasoning_arena.yaml` | Uniform thinking-**ON** counterpart of the default file, the "does thinking help?" benchmark. Not loaded automatically; run it explicitly with `--config configs/reasoning_arena.yaml`. |
-| `configs/frontier_8.yaml`, `configs/budget_8.yaml`, `configs/frontier_16.yaml` | Ready-made pools tiered by the Artificial Analysis intelligence index (frontier ~40-56, budget ~12-25, 16-model stress test). See [`configs/README.md`](https://github.com/orq-ai/orq-arena/blob/master/configs/README.md). |
+| `configs/frontier_8.yaml`, `configs/budget_8.yaml`, `configs/frontier_16.yaml` | Ready-made pools at vendor default effort: strong current models, small and fast ones, and a 16-model stress test. See [`configs/README.md`](https://github.com/orq-ai/orq-arena/blob/master/configs/README.md). |
 | `examples/quickstart/config.yaml` | The pool and LLM panel behind the committed quickstart log. See [`examples/quickstart/README.md`](https://github.com/orq-ai/orq-arena/blob/master/examples/quickstart/README.md). |
 | `docs/research/configs/*.yaml` | The configs the [LLM judges vs decision models](research/llm-judges-vs-decision-models.md) study ran, kept so its commands can be repeated. |
 
@@ -114,7 +114,8 @@ gateway:
 
 candidates:
   - model_id: anthropic/claude-opus-4-8
-  - model_id: openai/gpt-5.4
+  - model_id: openai/gpt-6.1-terra
+    reasoning: { reasoning_effort: none }
   - model_id: google/gemini-3.1-pro-preview
     reasoning: { thinking: { type: disabled } }
   # ...5 more candidates in the shipped orq_arena.yaml
@@ -200,7 +201,7 @@ least 2 entries (`ArenaConfig._validate`: `"Need at least 2 candidates, got {n}"
 comment block in `orq_arena.yaml`):
 
 ```yaml
-# OpenAI   -> reasoning: { reasoning_effort: low|medium|high }
+# OpenAI   -> reasoning: { reasoning_effort: low|medium|high }   (none on some models)
 # Claude   -> reasoning: { thinking: { type: enabled, budget_tokens: 4096 } }
 # Gemini 3 -> reasoning: { thinking: { type: enabled, thinking_level: low|high } }
 ```
@@ -211,6 +212,11 @@ thinking-OFF pool:
 ```yaml
 reasoning: { thinking: { type: disabled } }
 ```
+
+Some models accept this and think anyway (the Claude 5.5 models, for example). The preflight
+thinking probe catches most of them, but it asks an easy question, so a model that decides per
+prompt whether to think can pass it. After a run, `tokens_a_reasoning` and `tokens_b_reasoning` in
+`battles.jsonl` show what each answer spent.
 
 Cross-field validation: if `reasoning.thinking.budget_tokens` is set, it must be strictly less
 than the candidate's effective cap (`max_tokens` if set, else `gateway.candidate_max_tokens`), a
