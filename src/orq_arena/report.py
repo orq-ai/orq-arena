@@ -1018,58 +1018,57 @@ def build_report_html(
     champ_rate = rates_all.get(champion, 0.0)
     runner_name = ranked[1][0] if len(ranked) > 1 else ""
     separated = top_separated is True
+    # The badge is the verdict, in words anyone can read. The statistics behind
+    # it (the bootstrapped difference) are in Confidence stats and Methodology.
     if len(ranked) == 1:
+        status = status_badge("NOTHING TO COMPARE", "neutral")
         headline = f"{_e(champion)} ran unopposed: nothing to rank."
         expl = (
             "A benchmark needs at least two candidates to produce a ranking. Add "
             "competitors to get a verdict."
         )
     elif rated == 0:
-        headline = "No decisive rounds: nothing to rank yet."
+        status = status_badge("NO VERDICT YET", "warn")
+        headline = "The judges could not decide a single round: nothing to rank yet."
         expl = (
             f"All {len(records)} rounds were inconclusive or errored, so no model earned a "
-            f"rated win. Re-run with more prompts or a decisive jury to separate the field."
+            f"win. Run it again with more prompts or different judges."
         )
     elif separated:
+        status = status_badge("✓ CLEAR WINNER", "pass")
         headline = (
-            f"Adopt {_e(champion)}: wins {champ_rate:.0%} of rated rounds, "
-            f"and the lead over {_e(runner_name)} holds across resamples."
+            f"Adopt {_e(champion)}: {champ_rate:.0%} win share, clearly ahead of {_e(runner_name)}."
         )
         expl = (
-            f"{_e(champion)} beat every other model in this pool on your prompts and its lead "
-            f"over {_e(runner_name)} exceeds the uncertainty of a run this size."
+            f"{_e(champion)} came first on your prompts, and its lead over {_e(runner_name)} "
+            f"is bigger than luck would easily explain."
         )
     elif top_diff:
-        # Unresolved is not tied. The models may well differ; this run is too
+        # Too close is not tied. The models may well differ; this run is too
         # small to say. Report which way it leans and how often, and let the
         # reader decide whether to spend more rounds or pick on cost.
+        status = status_badge("⚠ TOO CLOSE TO CALL", "warn")
         lean = f"{top_diff['win_rate']:.0%}"
         headline = (
-            f"{_e(champion)} leads {_e(runner_name)}, but this run is too small to "
-            f"call it: decide on cost and speed, or run more rounds."
+            f"{_e(champion)} is ahead of {_e(runner_name)}, but not by enough to be sure: "
+            f"decide on cost and speed, or run more rounds."
         )
         expl = (
-            f"{_e(champion)} has the best rating and stays ahead of {_e(runner_name)} in "
-            f"{lean} of resamples, but at {len(records)} rounds the gap could still be either "
-            f"way. That is not evidence they are equal, only that this run cannot separate "
-            f"them. The value map below breaks the deadlock on cost; more rounds would settle "
-            f"it on quality."
+            f"We re-ran the ranking many times on random draws of these {len(records)} rounds, "
+            f"and {_e(champion)} beat {_e(runner_name)} in {lean} of them. That is a lean, not "
+            f"proof, and it does not mean the two are equally good. Compare their cost in the "
+            f"value map below, or run more rounds to settle it on quality."
         )
     else:
-        # Nothing was measured (a run recorded before separation was computed),
+        # Nothing was measured (a run recorded before the lead was checked),
         # so the page claims nothing either way rather than inventing a verdict.
+        status = status_badge("LEAD NOT CHECKED", "neutral")
         headline = f"{_e(champion)} has the best rating in this pool."
         expl = (
-            f"This run predates the separation check, so whether the gap to {_e(runner_name)} "
-            f"is real was never measured. Regenerate the report from the battle log to find "
+            f"This run is from before orq-arena checked whether a lead is real, so the gap to "
+            f"{_e(runner_name)} could be luck. Rebuild the report from the battle log to find "
             f"out: <code>orq-arena report &lt;log&gt;</code>."
         )
-    if separated:
-        status = status_badge("✓ TOP SPOT SEPARATED", "pass")
-    elif top_diff:
-        status = status_badge("⚠ TOP SPOT NOT RESOLVED AT THIS SIZE", "warn")
-    else:
-        status = status_badge("SEPARATION NOT MEASURED", "neutral")
     top3 = []
     for i, (nm, e0) in enumerate(ranked[:3]):
         # ELO is the value (the ranking axis); win share and spend ride below.

@@ -131,7 +131,7 @@ def test_headless_verdict_never_calls_an_unresolved_gap_a_tie():
             "separated": False,
         }
     )
-    assert "cannot separate" in line and "71%" in line
+    assert "too close to call" in line and "71%" in line
     assert "statistically tied" not in line
 
 

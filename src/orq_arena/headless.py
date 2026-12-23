@@ -67,9 +67,9 @@ def _verdict_line(ended: TournamentEnded) -> str | None:
     if diff["separated"]:
         return f"🏆 {diff['champion']} wins"
     return (
-        f"🏆 {diff['champion']} leads, but {r.get('rated_rounds', 0)} rated rounds "
-        f"cannot separate it from {diff['runner_up']} "
-        f"(ahead in {diff['win_rate']:.0%} of resamples; the report page has the tie-breakers)"
+        f"🏆 {diff['champion']} is ahead of {diff['runner_up']}, but it is too close to call "
+        f"after {r.get('rated_rounds', 0)} rated rounds "
+        f"(ahead in {diff['win_rate']:.0%} of resamples; the report page compares their cost)"
     )
 
 
