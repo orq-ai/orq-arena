@@ -153,3 +153,33 @@ async def test_rebuild_from_log_matches_live_elo(monkeypatch, tmp_path):
     rebuilt_elo, report = driver_mod.rebuild_from_log(cfg, records)
     assert rebuilt_elo == elo
     assert report["rated_rounds"] == 3
+
+
+async def test_the_event_loop_keeps_running_during_the_final_statistics(monkeypatch, tmp_path):
+    """The bootstrap takes seconds on a big run, and the TUI draws on this loop."""
+    import time
+
+    _patch(monkeypatch)
+    real = driver_mod._final_report
+
+    def _slow(*a, **kw):
+        nonlocal busy
+        busy = True
+        time.sleep(0.3)
+        busy = False
+        return real(*a, **kw)
+
+    busy = False
+    ticks = 0
+
+    async def _ticker():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += busy
+
+    monkeypatch.setattr(driver_mod, "_final_report", _slow)
+    ticker = asyncio.create_task(_ticker())
+    await _run(_cfg(3), tmp_path)
+    ticker.cancel()
+    assert ticks > 3

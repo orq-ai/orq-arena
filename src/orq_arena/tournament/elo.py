@@ -46,34 +46,36 @@ def bradley_terry_mle(
     anchor). Returns {model: elo} anchored so geometric mean = 1000."""
     if not models:
         return {}
-    ratings: dict[str, float] = {m: 1.0 for m in models}
-
-    n_matrix: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    # Flat lists, not dicts: the bootstrap runs this fit 1000 times per report.
+    # The anchor sits at strength 1, so its ties add 0.5 * PRIOR_TIES wins and
+    # PRIOR_TIES games at 1 / (r_i + 1).
+    won: list[float] = []
+    met: list[list[tuple[int, float]]] = []  # per model: (opponent, games against it)
     for i in models:
-        for j in models:
-            if i == j:
-                continue
-            n_matrix[i][j] = wins.get(i, {}).get(j, 0) + wins.get(j, {}).get(i, 0)
+        beat = wins.get(i, {})
+        won.append(0.5 * PRIOR_TIES + sum(beat.get(j, 0) for j in models if j != i))
+        games = [
+            (k, beat.get(j, 0) + wins.get(j, {}).get(i, 0)) for k, j in enumerate(models) if j != i
+        ]
+        met.append([(k, n) for k, n in games if n > 0])
 
+    strength = [1.0] * len(models)
     for _ in range(iterations):
-        old = dict(ratings)
-        for i in models:
-            # The anchor sits at strength 1, so its ties add 0.5 * PRIOR_TIES
-            # wins and PRIOR_TIES games at 1 / (r_i + 1).
-            numerator = 0.5 * PRIOR_TIES + sum(wins.get(i, {}).get(j, 0) for j in models if j != i)
-            denominator = PRIOR_TIES / (ratings[i] + 1.0)
-            for j in models:
-                if j == i:
-                    continue
-                if n_matrix[i][j] > 0:
-                    denominator += n_matrix[i][j] / (ratings[i] + ratings[j])
-            ratings[i] = numerator / denominator
+        settled = True
+        for m, old in enumerate(strength):
+            denominator = PRIOR_TIES / (old + 1.0)
+            for k, n in met[m]:
+                denominator += n / (old + strength[k])
+            strength[m] = new = won[m] / denominator
+            if abs(new - old) >= tol:
+                settled = False
 
         # No per-iteration rescale: the anchor pins the scale, and rescaling
         # would move the models relative to it. Anchor once, after the fit.
-        if all(abs(ratings[m] - old[m]) < tol for m in models):
+        if settled:
             break
 
+    ratings = dict(zip(models, strength, strict=True))
     log_mean = sum(math.log(r) for r in ratings.values()) / len(ratings)
     return {m: 400 * (math.log(r) - log_mean) / math.log(10) + 1000 for m, r in ratings.items()}
 
@@ -358,7 +360,7 @@ def bootstrap_gamma(
     )
 
 
-# Resamples per bootstrap. 1000 costs milliseconds on a pool this size and
+# Resamples per bootstrap. 1000 costs about a second for 8 models and 140 rounds, and
 # steadies the tails; 200 left the 2.5th percentile jumping between runs.
 BOOTSTRAP_ITERATIONS = 1000
 
