@@ -18,6 +18,8 @@ from evaluatorq import PairwiseComparison, build_report
 
 from .config import ArenaConfig
 from .data.schemas import BattleRecord
+from .data.schemas import load_records as load_all_records
+from .errors import UserError, parse_object, read_text
 from .judging import judge_labels, judged_cost_usd, make_jury, pin_judge_endpoints
 from .providers.orq_gateway import OrqGateway
 from .tournament.driver import manifest_path_for, record_names
@@ -27,13 +29,10 @@ Outcome = tuple[str, str, str]
 
 
 def load_records(path: str | Path) -> list[BattleRecord]:
-    records: list[BattleRecord] = []
-    with Path(path).open(encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line:
-                records.append(BattleRecord.model_validate_json(line))
-    return [r for r in records if r.error is None and r.response_a and r.response_b]
+    """The judgeable rounds of a battle log: both responses present, no error."""
+    if not Path(path).exists():
+        raise UserError(f"{path} not found")
+    return [r for r in load_all_records(path) if r.error is None and r.response_a and r.response_b]
 
 
 def outcomes_from_majorities(pairs: list[tuple[str, str]], majorities: list[str]) -> list[Outcome]:
@@ -151,7 +150,9 @@ async def rejudge_run(
         if key not in comparators:
             panel = panel_excluding_contestants(judges, key, short_to_full)
             if not panel:
-                raise ValueError(f"every judge is a contestant in {sorted(key)}")
+                raise UserError(
+                    f"every judge is a contestant in {sorted(key)}; add a neutral --judge"
+                )
             comparators[key] = make_jury(
                 cfg,
                 panel=panel,
@@ -367,7 +368,7 @@ def compare_reports(paths: list[str | Path]) -> list[dict]:
     """Rows for the jury-selection table, one per saved rejudge report JSON."""
     rows: list[dict] = []
     for path in paths:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = parse_object(read_text(path), str(path))
         jury = data.get("jury") or {}
         per_judge = jury.get("per_judge") or []
         panel = ", ".join(str(j.get("model", "?")).split("/")[-1] for j in per_judge)

@@ -16,7 +16,9 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+
+from ..errors import UserError, parse_object, read_text
 
 
 class BattleRecord(BaseModel):
@@ -99,13 +101,19 @@ class BattleRecord(BaseModel):
 def load_records(log_path: str | Path) -> list[BattleRecord]:
     """Every record in a battle log, voided rounds included (unlike
     rejudge's judgeable-only loader). Missing file -> empty list."""
+    if not Path(log_path).exists():
+        return []
     records: list[BattleRecord] = []
-    p = Path(log_path)
-    if not p.exists():
-        return records
-    with p.open(encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line:
-                records.append(BattleRecord.model_validate_json(line))
+    for n, line in enumerate(read_text(log_path).split("\n"), 1):
+        if not line.strip():
+            continue
+        row = parse_object(line, f"{log_path}:{n}")
+        try:
+            records.append(BattleRecord.model_validate(row))
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(part) for part in first["loc"])
+            raise UserError(
+                f"{log_path}:{n}: not a battle record, {where}: {first['msg']}"
+            ) from None
     return records

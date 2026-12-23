@@ -324,7 +324,7 @@ next to the log. `orq-arena report <log>` regenerates the report page on demand,
 
 ## Troubleshooting
 
-??? failure "`RuntimeError: ORQ_API_KEY is not set.`"
+??? failure "`Error: ORQ_API_KEY is not set.`"
 
     `.env` is missing, empty, or still the blank template. The message names the commands that
     mint a key (`orq auth login`, then `orq api-keys create --name orq-arena`); you can

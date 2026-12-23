@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .analysis.kappa import cohen_kappa_pairs
 from .data.schemas import BattleRecord
+from .errors import parse_object, read_text
 from .rejudge import outcomes_from_majorities, spearman
 from .report import _BASE_CSS, _LOGO
 from .tournament.elo import bradley_terry_mle, build_wins_matrix
@@ -393,7 +394,7 @@ class VoteSet:
 def load_votes(paths: list[str | Path]) -> list[VoteSet]:
     sets: list[VoteSet] = []
     for p in paths:
-        data = json.loads(Path(p).read_text(encoding="utf-8"))
+        data = parse_object(read_text(p), str(p))
         votes = {k: v for k, v in (data.get("votes") or {}).items() if v in _DECISIVE}
         sets.append(
             VoteSet(

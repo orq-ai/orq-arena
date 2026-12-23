@@ -21,6 +21,7 @@ import httpx
 from openai import AsyncOpenAI
 
 from ..config import DEFAULT_ORQ_HOST, ORQ_API_KEY_ENV, OrqAIGatewayConfig, is_orq_router
+from ..errors import MissingKeyError
 
 
 class OrqGateway:
@@ -45,14 +46,14 @@ class OrqGateway:
             except MissingLLMCredentialsError as exc:
                 from .credentials import credential_hint
 
-                raise RuntimeError(credential_hint()) from exc
+                raise MissingKeyError(credential_hint()) from exc
             self._client = resolved.client.with_options(timeout=timeout)
         else:  # BYO endpoint: the YAML named the endpoint and key explicitly.
             api_key = os.environ.get(ORQ_API_KEY_ENV, "")
             if not api_key:
                 from .credentials import credential_hint
 
-                raise RuntimeError(credential_hint())
+                raise MissingKeyError(credential_hint())
             self._client = AsyncOpenAI(api_key=api_key, base_url=cfg.base_url, timeout=timeout)
 
     @property
