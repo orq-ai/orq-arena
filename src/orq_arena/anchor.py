@@ -605,7 +605,9 @@ def make_annotation_server(
     """Localhost-only serve mode (decision 30): the same blinded page, but
     every vote POSTs to /save and lands as votes-<annotator>.json next to
     the log. No auth surface: binds 127.0.0.1, two fixed routes, capped
-    body, sanitized filename, whitelisted payload keys.
+    body, sanitized filename, whitelisted payload keys. Any website open in
+    the same browser can still reach a localhost port, so requests must name a
+    local host (DNS rebinding) and writes must come from this page.
     """
     written: set[Path] = set()
 
@@ -613,7 +615,20 @@ def make_annotation_server(
         def log_message(self, *_args) -> None:
             pass  # keep the terminal quiet; votes are the signal
 
+        def _is_local(self) -> bool:
+            # Any port: an SSH tunnel may forward a different one.
+            host = (self.headers.get("Host") or "").lower()
+            return re.fullmatch(r"(127\.0\.0\.1|localhost)(:\d+)?", host) is not None
+
+        def _is_own_page(self) -> bool:
+            # Browsers send Origin on every POST; a client without one (curl) is no website.
+            origin = self.headers.get("Origin")
+            return origin is None or origin.lower() == f"http://{self.headers['Host'].lower()}"
+
         def do_GET(self) -> None:
+            if not self._is_local():
+                self.send_error(403)
+                return
             if self.path in ("", "/"):
                 body = page.encode()
                 self.send_response(200)
@@ -628,7 +643,17 @@ def make_annotation_server(
             if self.path != "/save":
                 self.send_error(404)
                 return
-            size = int(self.headers.get("Content-Length") or 0)
+            if not (self._is_local() and self._is_own_page()):
+                self.send_error(403)
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.send_error(415)
+                return
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self.send_error(400)
+                return
             if not 0 < size <= 5_000_000:
                 self.send_error(413)
                 return
