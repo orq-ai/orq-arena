@@ -701,6 +701,9 @@ def rejudge(
     if not judges:
         raise click.ClickException("pass --judge <model> (repeatable), or --compare <report.json>")
 
+    from pathlib import Path
+
+    from .data.log import BattleLog
     from .preflight import answers_on, judge_api_errors
     from .providers.models_list import fetch_catalog_covering
     from .rejudge import (
@@ -709,7 +712,6 @@ def rejudge(
         render_result,
         save_report_json,
         short_map_from_manifest,
-        write_rejudged,
     )
 
     cfg = _load_config(config_path)
@@ -755,27 +757,62 @@ def rejudge(
     _check_credential(cfg)
 
     click.echo(f"re-judging {len(records)} rounds with panel: {', '.join(judges)}", err=True)
-    result = asyncio.run(
-        rejudge_run(
-            cfg=cfg,
-            records=records,
-            judges=list(judges),
-            criteria=criteria,
-            concurrency=concurrency,
-            short_to_full=short_to_full,
+    # Rounds land in a side file as they resolve, so an interrupted rejudge keeps
+    # what it paid for and --output (which may be the source log) is only ever
+    # replaced by a complete one.
+    partial = BattleLog(f"{output_path}.partial") if output_path else None
+    try:
+        result = asyncio.run(
+            rejudge_run(
+                cfg=cfg,
+                records=records,
+                judges=list(judges),
+                criteria=criteria,
+                concurrency=concurrency,
+                short_to_full=short_to_full,
+                on_row=partial.append if partial else None,
+            )
         )
-    )
+    except BaseException:
+        if partial and partial.path.stat().st_size:
+            click.echo(f"stopped early; rounds judged so far -> {partial.path}", err=True)
+        elif partial:
+            partial.path.unlink()
+        raise
     render_result(result)
-    if output_path:
-        write_rejudged(output_path, records, result["comparisons"], result["judge_ms"])
-        click.echo(f"re-judged rounds -> {output_path}")
+    if result["errors"]:
+        click.echo(
+            f"  ⚠ {len(result['errors'])} of {len(records)} rounds voided, the jury raised; "
+            f"first: {result['errors'][0]}",
+            err=True,
+        )
+    kept_source = False
+    if partial and output_path:
+        # Completion order while running; the source log's order once complete.
+        partial.path.write_text(
+            "".join(row.model_dump_json() + "\n" for row in result["rows"]), encoding="utf-8"
+        )
+        # A voided row is skipped by every later read, so writing one over the
+        # source log would lose that round's recorded verdict for good.
+        kept_source = bool(result["errors"]) and (
+            Path(output_path).exists() and Path(output_path).samefile(log_path)
+        )
+        if kept_source:
+            click.echo(
+                f"  ⚠ {log_path} left as it was, so the voided rounds keep their recorded "
+                f"verdicts; re-judged rounds -> {partial.path}",
+                err=True,
+            )
+        else:
+            partial.path.replace(output_path)
+            click.echo(f"re-judged rounds -> {output_path}")
     if report_json:
         save_report_json(report_json, result)
         click.echo(f"summary -> {report_json}")
     # After the files are written, so a collapsed run still leaves its evidence,
     # but never exits 0: a caller that only checks the status code was told a
-    # dead panel had succeeded.
-    if not result["decisive"]:
+    # dead panel had succeeded. Nor does a run that could not write its --output.
+    if not result["decisive"] or kept_source:
         raise SystemExit(1)
 
 

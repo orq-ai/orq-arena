@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from evaluatorq import PairwiseComparison, build_report
@@ -125,11 +125,15 @@ async def rejudge_run(
     criteria: str | None = None,
     concurrency: int = 4,
     short_to_full: dict[str, str] | None = None,
+    on_row: Callable[[BattleRecord], None] | None = None,
 ) -> dict:
     """Re-score every record; return comparisons, report, and ranking delta.
 
     ``cfg`` supplies everything about the panel except its members: the judge
     API, seat swap, abstain floor, replacements and gateway.
+
+    ``on_row`` gets each re-judged record the moment its round resolves, in
+    completion order, so a rejudge killed midway keeps the rounds it paid for.
     """
     gateway = OrqGateway(cfg.gateway)
     await pin_judge_endpoints(cfg.model_copy(update={"judges": judges}), gateway.client)
@@ -167,18 +171,34 @@ async def rejudge_run(
             )
         return comparators[key]
 
-    async def score(rec: BattleRecord) -> tuple[PairwiseComparison, int]:
+    # Seat every pair before the first call: a panel that cannot be built is a
+    # setup mistake, and it must not surface after other rounds were paid for.
+    for rec in records:
+        comparator_for(rec)
+
+    async def score(rec: BattleRecord) -> tuple[PairwiseComparison, BattleRecord]:
         async with sem:
             t0 = time.monotonic()
-            comparison = await comparator_for(rec).compare(  # type: ignore[attr-defined]
-                question=rec.prompt_text,
-                response_a=rec.response_a,
-                response_b=rec.response_b,
-            )
-            return comparison, int((time.monotonic() - t0) * 1000)
+            error = None
+            try:
+                comparison = await comparator_for(rec).compare(  # type: ignore[attr-defined]
+                    question=rec.prompt_text,
+                    response_a=rec.response_a,
+                    response_b=rec.response_b,
+                )
+            except Exception as exc:
+                # The live run's rule (battle.py): a jury that raises voids its
+                # round, never the rounds around it.
+                error = f"jury failed: {exc}"
+                comparison = PairwiseComparison(winner="inconclusive")
+            row = rejudged_row(rec, comparison, int((time.monotonic() - t0) * 1000), error)
+        if on_row is not None:
+            on_row(row)
+        return comparison, row
 
     scored = await asyncio.gather(*(score(r) for r in records))
     comparisons = [c for c, _ in scored]
+    rows = [row for _, row in scored]
 
     # Rank on the same key every other view uses: the full router id where the
     # record carries one, rendered as the display name the report would show.
@@ -196,12 +216,16 @@ async def rejudge_run(
     old_rank = _ranking(old_outcomes, models)
     new_rank = _ranking(new_outcomes, models)
 
+    # A voided round has no new verdict, so it cannot have changed one.
     changed = sum(
-        1 for rec, c in zip(records, comparisons, strict=True) if rec.majority_verdict != c.winner
+        1
+        for rec, row in zip(records, rows, strict=True)
+        if not row.error and rec.majority_verdict != row.majority_verdict
     )
     return {
         "comparisons": comparisons,
-        "judge_ms": [ms for _, ms in scored],
+        "rows": rows,
+        "errors": [row.error for row in rows if row.error],
         "report": build_report(comparisons),
         "old_ranking": old_rank,
         "new_ranking": new_rank,
@@ -212,33 +236,24 @@ async def rejudge_run(
     }
 
 
-def write_rejudged(
-    path: str | Path,
-    records: list[BattleRecord],
-    comparisons: list[PairwiseComparison],
-    judge_ms: list[int] | None = None,
-) -> None:
-    with Path(path).open("w", encoding="utf-8") as fh:
-        for i, (rec, c) in enumerate(zip(records, comparisons, strict=True)):
-            usage = c.token_usage
-            row = rec.model_copy(
-                update={
-                    "judge_votes": [v.model_dump() for v in c.votes],
-                    "judge_tokens_in": usage.input_tokens if usage else 0,
-                    "judge_tokens_out": usage.output_tokens if usage else 0,
-                    "judge_cost_usd": judged_cost_usd(c),
-                    "judge_ms": judge_ms[i] if judge_ms else 0,
-                    "majority_verdict": c.winner,
-                    "winner": (
-                        rec.model_a
-                        if c.winner == "A"
-                        else rec.model_b
-                        if c.winner == "B"
-                        else c.winner
-                    ),
-                }
-            )
-            fh.write(row.model_dump_json() + "\n")
+def rejudged_row(
+    rec: BattleRecord, c: PairwiseComparison, judge_ms: int, error: str | None = None
+) -> BattleRecord:
+    """The recorded round with the new panel's verdict on it, or voided by ``error``."""
+    usage = c.token_usage
+    winner = {"A": rec.model_a, "B": rec.model_b}.get(c.winner, c.winner)
+    return rec.model_copy(
+        update={
+            "judge_votes": [v.model_dump() for v in c.votes],
+            "judge_tokens_in": usage.input_tokens if usage else 0,
+            "judge_tokens_out": usage.output_tokens if usage else 0,
+            "judge_cost_usd": judged_cost_usd(c),
+            "judge_ms": judge_ms,
+            "majority_verdict": c.winner,
+            "winner": "void" if error else winner,
+            "error": error,
+        }
+    )
 
 
 # The verdict word needs a field the statistic can express itself on. Spearman
@@ -355,6 +370,7 @@ def save_report_json(path: str | Path, result: dict) -> None:
     payload = {
         "total": result["total"],
         "decisive": decisive,
+        "voided": len(result["errors"]),
         "changed_verdicts": result["changed_verdicts"],
         "spearman": result["spearman"] if decisive else None,
         "old_ranking": result["old_ranking"],
