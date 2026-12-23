@@ -1,8 +1,8 @@
-"""The single-file HTML report renders from records + report dict alone."""
+"""The HTML report renders from records + report dict alone."""
 
 from orq_arena.config import ArenaConfig
 from orq_arena.data.schemas import BattleRecord
-from orq_arena.report import _ROUNDS_CAP, build_report_html, report_path_for
+from orq_arena.report import build_report_html, build_rounds_html, report_path_for, write_report
 
 CFG = ArenaConfig.model_validate(
     {
@@ -385,8 +385,9 @@ def test_decisions_report_measures_jury_cost_and_shows_confidence():
     assert "panel: openai/judge-x, groq/judge-x (decision models)" in html
     assert "Every verdict via the orq.ai Decisions API" in html
     # Rounds show probabilities, not the synthesized explanation.
-    assert "A 71% &middot; B 18% &middot; tie 11%" in html
-    assert "choice=" not in html
+    rounds = build_rounds_html(cfg=cfg, records=records, report=report, manifest=MANIFEST)
+    assert "A 71% &middot; B 18% &middot; tie 11%" in rounds
+    assert "choice=" not in rounds
     assert not any(d in html for d in ("\u2014", "&mdash;", "&#8212;", "&#x2014;"))
 
 
@@ -403,20 +404,58 @@ def test_swap_off_says_position_bias_was_not_measured():
     assert "single seat order, so position bias (the flip rate) was not measured" in html
 
 
-def test_rounds_section_renders_chips_and_caps():
-    records = [_record("A") for _ in range(_ROUNDS_CAP + 5)]
-    html = build_report_html(
+def _write(tmp_path, records, name="battles.report.html", **kw):
+    out = tmp_path / name
+    rounds = write_report(
         cfg=CFG,
         records=records,
         elo={"model-a": 1050.0, "model-b": 950.0},
         report=REPORT,
         manifest=MANIFEST,
+        out=out,
+        **kw,
     )
-    assert "<h2>Rounds</h2>" in html
-    assert html.count("<details class='pw-cmp'>") == _ROUNDS_CAP
-    assert "pw-chip pw-chip--a" in html
-    assert f"Showing the first {_ROUNDS_CAP} of {_ROUNDS_CAP + 5} judged rounds" in html
-    assert "battle browser" in html
+    return out.read_text(encoding="utf-8"), rounds
+
+
+def test_rounds_live_on_their_own_page_and_the_summary_carries_no_text(tmp_path):
+    records = [_record(v) for v in ("A", "B", "tie", "inconclusive")]
+    for r in records:
+        r.prompt_text, r.response_a, r.response_b = "PROMPT-TEXT", "ANSWER-ONE", "ANSWER-TWO"
+        r.judge_votes[0]["explanation"] = "JUDGE-REASON"
+    summary, rounds = _write(tmp_path, records)
+    page = rounds.read_text(encoding="utf-8")
+    for text in ("PROMPT-TEXT", "ANSWER-ONE", "ANSWER-TWO", "JUDGE-REASON"):
+        assert text in page
+        assert text not in summary  # the summary says it can be shared without them
+    assert rounds.name == "battles.rounds.html"
+    assert 'href="battles.rounds.html"' in summary and 'href="battles.report.html"' in page
+    for html in (summary, page):
+        assert "4 judged: 2 decided, 1 tied, 1 inconclusive" in html
+    assert "pw-chip pw-chip--a" in page
+    assert not any(d in page for d in ("\u2014", "&mdash;", "&#8212;", "&#x2014;"))
+
+
+def test_rounds_page_lists_every_judged_round(tmp_path):
+    void = _record("inconclusive")
+    void.error = "timeout"
+    _, rounds = _write(tmp_path, [_record("A") for _ in range(205)] + [void])
+    page = rounds.read_text(encoding="utf-8")
+    assert page.count("<details class='pw-cmp'>") == 205  # no cap; the errored round is not judged
+
+
+def test_rounds_page_follows_a_custom_output_name(tmp_path):
+    summary, rounds = _write(tmp_path, [_record("A")], name="q3 #1.html")
+    assert rounds.name == "q3 #1.rounds.html"
+    assert 'href="q3%20%231.rounds.html"' in summary  # a raw # would cut the link short
+    assert 'href="q3%20%231.html"' in rounds.read_text(encoding="utf-8")
+
+
+def test_rounds_page_discloses_names_rebuilt_from_a_config(tmp_path):
+    _, rounds = _write(tmp_path, [_record("A")], identity_source="config")
+    assert "may have drifted since the run" in rounds.read_text(encoding="utf-8")
+    _, rounds = _write(tmp_path, [_record("A")])
+    assert "may have drifted since the run" not in rounds.read_text(encoding="utf-8")
 
 
 def test_report_is_built_on_the_evaluatorq_skin():

@@ -133,11 +133,12 @@ def _print_summary(console: Console, ev: TournamentEnded) -> None:
         )
     console.print()
     console.print(f"battle log → {ev.battle_log_path}")
-    from .report import report_path_for
+    from .report import report_path_for, rounds_path_for
 
     rp = report_path_for(ev.battle_log_path)
     if rp.exists():
         console.print(f"report page → {rp}")
+        console.print(f"all rounds → {rounds_path_for(rp)}")
 
 
 def _match_line(ev: MatchResolved) -> str:
