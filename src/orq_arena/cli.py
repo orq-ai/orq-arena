@@ -75,6 +75,10 @@ def _load_config(path: str):
         ) from None
     except ValidationError as exc:
         raise click.ClickException(_config_error(path, exc)) from None
+    except OSError as exc:
+        raise click.ClickException(f"cannot read {path}: {exc.strerror}") from None
+    except UnicodeDecodeError:
+        raise click.ClickException(f"{path} is not a UTF-8 text file") from None
     except yaml.YAMLError as exc:
         raise click.ClickException(f"{path} is not valid YAML: {exc}") from None
 
@@ -332,15 +336,15 @@ def run(
             "answered; pass --yes to proceed."
         )
     cfg = _load_config(config_path)
+    # Needs only the config, so it runs before any lookup, never mind any spend.
+    short_panels = judge_quorum_errors(cfg)
+    if short_panels:
+        raise click.ClickException("\n".join(short_panels))
     prompts = load_prompts(prompts_path)
     if rounds is not None:
         if rounds < 1:
             raise click.ClickException("--rounds must be >= 1")
         cfg.match.max_rounds = rounds
-    # Needs only the config, so it runs before any lookup, never mind any spend.
-    short_panels = judge_quorum_errors(cfg)
-    if short_panels:
-        raise click.ClickException("\n".join(short_panels))
     if cfg.match.max_rounds < len(prompts):
         warn(
             f"  ⚠ each match samples {cfg.match.max_rounds} of your {len(prompts)} prompts "

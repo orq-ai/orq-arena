@@ -80,8 +80,12 @@ class BattleBrowserScreen(Screen):
             return
         r = self._records[self._idx]
         self._header.update(
-            f"[b]ROUND {self._idx + 1}/{len(self._records)}[/b]   "
-            f"[dim]{r.match_id} · round {r.round_number} · category {r.prompt_category or '-'}[/dim]"
+            Content.from_markup(
+                f"[b]ROUND {self._idx + 1}/{len(self._records)}[/b]   "
+                f"[dim]$match · round {r.round_number} · category $category[/dim]",
+                match=r.match_id,
+                category=r.prompt_category or "-",
+            )
         )
         # Recorded text goes in as variables. textual's escape() lets some of it
         # through as tags ('[/', '[foo="'), which raises.

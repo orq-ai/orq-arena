@@ -71,6 +71,7 @@ class RunPlanScreen(Screen):
                 f"{counts.matches} matches × {counts.rounds_per_match} rounds · "
                 f"{p['n_judges']}-judge jury · log → {p['log_path']}",
                 classes="line",
+                markup=False,
             )
 
             yield Static("PROMPTS", classes="section")
@@ -81,7 +82,9 @@ class RunPlanScreen(Screen):
                 else ""
             )
             yield Static(
-                f"{p['prompts_label']} · {p['n_prompts']} prompts{cat_txt}", classes="line"
+                f"{p['prompts_label']} · {p['n_prompts']} prompts{cat_txt}",
+                classes="line",
+                markup=False,
             )
             if counts.rounds_per_match < p["n_prompts"]:
                 yield Static(

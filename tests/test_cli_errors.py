@@ -1,5 +1,7 @@
 """A missing config YAML is a clean CLI error, never a traceback."""
 
+from types import SimpleNamespace
+
 import pytest
 from click.testing import CliRunner
 
@@ -77,6 +79,8 @@ _REJUDGE = ["rejudge", "--config", "ok.yaml", "--judge"]
     ("argv", "says"),
     [
         (["pool", "--config", "bad.yaml"], "bad.yaml is not valid YAML"),
+        (["pool", "--config", "."], "cannot read ."),
+        (["pool", "--config", "binary.jsonl"], "binary.jsonl is not a UTF-8 text file"),
         ([*_RUN, "missing.jsonl"], "missing.jsonl not found"),
         ([*_RUN, "bad.jsonl"], "bad.jsonl:2: not valid JSON"),
         ([*_RUN, "list.jsonl"], "list.jsonl:1: expected a JSON object, got list"),
@@ -123,6 +127,26 @@ def test_a_mistake_in_the_input_is_one_error_line(monkeypatch, tmp_path, argv, s
     assert isinstance(result.exception, SystemExit), repr(result.exception)
     assert "Error: " in result.output
     assert says in result.output
+
+
+def test_a_panel_made_only_of_contestants_is_one_error_line(monkeypatch, tmp_path):
+    async def _no_entries(*_a, **_kw):
+        return {}, set()
+
+    async def _ok(*_a, **_kw):
+        return True, ""
+
+    monkeypatch.setattr("orq_arena.providers.models_list.fetch_catalog_covering", _no_entries)
+    monkeypatch.setattr("orq_arena.providers.credentials.verify_credential", _ok)
+    monkeypatch.setattr("orq_arena.rejudge.OrqGateway", lambda _cfg: SimpleNamespace(client=None))
+    monkeypatch.setenv("ORQ_API_KEY", "k")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ok.yaml").write_text(_CONFIG, encoding="utf-8")
+    (tmp_path / "log.jsonl").write_text(_ROUND, encoding="utf-8")
+
+    result = CliRunner().invoke(cli, [*_REJUDGE, "p/a", "log.jsonl"])
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert "Error: every judge is a contestant in ['p/a', 'p/b']" in result.output
 
 
 def test_a_bug_still_tracebacks(monkeypatch, tmp_path):

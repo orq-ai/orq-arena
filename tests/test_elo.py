@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from orq_arena.tournament.elo import bradley_terry_mle, build_wins_matrix
 
 
@@ -212,3 +214,23 @@ def test_sweep_bootstrap_ci_stays_off_the_floor():
     matches = [("a", "b", "winner")] * 4
     ci = bootstrap_ci(matches, ["a", "b"], iterations=50)
     assert ci["b"][0] > 0 and ci["a"][1] < 2000
+
+
+def test_the_fit_is_pinned_to_exact_ratings():
+    """Published numbers move if the update order, the prior or the stop test does."""
+    wins = {
+        "a": {"b": 3, "c": 4.5},
+        "b": {"a": 1, "c": 2},
+        "c": {"a": 0.5, "b": 2, "d": 1},
+        "d": {"a": 1},
+    }
+    assert bradley_terry_mle(wins, list("abcd")) == pytest.approx(
+        {
+            "a": 1117.938923639235,
+            "b": 937.2377999532888,
+            "c": 929.6078600959825,
+            "d": 1015.2154163114936,
+        },
+        rel=0,
+        abs=1e-9,
+    )
