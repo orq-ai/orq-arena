@@ -345,7 +345,12 @@ def rebuild_from_log(
                 alias[rec.rating_key("b")],
             )
         )
-    names = sorted({alias[r.rating_key(s)] for r in records for s in ("a", "b")})
+    # Config order, as in the live run: the fit's last decimals depend on it.
+    seat = {w.name: i for i, w in enumerate(cfg.candidates)}
+    names = sorted(
+        {alias[r.rating_key(s)] for r in records for s in ("a", "b")},
+        key=lambda n: (seat.get(n, len(seat)), n),
+    )
     elo = bradley_terry_mle(build_wins_matrix(_triples(outcomes)), names)
     report = _final_report(cfg, records, outcomes, names, preflight=preflight)
     return elo, report
@@ -603,6 +608,7 @@ async def run_tournament(
     rng = random.Random(seed)
     outcomes: list[Outcome] = []
     all_records: list[BattleRecord] = []
+    logged: list[tuple[BattleRecord, list[Outcome]]] = []
     elo: dict[str, float] = {n: 1000.0 for n in names}
 
     def _draw_slice() -> list[PromptItem]:
@@ -616,6 +622,11 @@ async def run_tournament(
 
     async def _run_match(i: int, w_a, w_b, fight_prompts: list[PromptItem]):
         nonlocal elo, matches_done
+
+        def _keep(rec: BattleRecord) -> None:
+            log.append(rec)
+            logged.append((rec, outcomes_from_records([rec], w_a.name, w_b.name)))
+
         async with sem:
             battle = Battle(
                 cfg=cfg,
@@ -628,7 +639,7 @@ async def run_tournament(
                 tournament_id=tournament_id,
                 events=events,
                 # Per round, not per match: a killed run keeps what it paid for.
-                on_record=log.append,
+                on_record=_keep,
             )
             result = await battle.run()
             async with state_lock:
@@ -654,6 +665,10 @@ async def run_tournament(
         await asyncio.gather(
             *(_run_match(i, w_a, w_b, slices[i - 1]) for i, (w_a, w_b) in enumerate(schedule, 1))
         )
+        # Resampling depends on round order. Matches finish in another order than
+        # the log holds, and `orq-arena report` must rebuild these exact numbers.
+        all_records[:] = [rec for rec, _ in logged]
+        outcomes[:] = [o for _, rated in logged for o in rated]
 
     # Seconds of bootstrap on a big run. Off the event loop, or the TUI freezes.
     report = await asyncio.to_thread(
