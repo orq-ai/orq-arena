@@ -255,6 +255,9 @@ def _value_map_svg(points, champion: str, size_label: str = "average response le
     def py(e):
         return T + (1 - (e - e_lo) / (e_hi - e_lo)) * (H - T - B)
 
+    def radius(t):
+        return max(9.0, 5 + 9 * (t / tmax))
+
     frontier, best = [], float("-inf")
     for _name, c, e, _r, _t in sorted(points, key=lambda p: p[1]):
         if e > best:
@@ -266,10 +269,34 @@ def _value_map_svg(points, champion: str, size_label: str = "average response le
     # Rank-in-dot labeling: numbers match the leaderboard, full detail on hover
     # and in the key below. Inline text labels collide at any interesting density.
     rank_of = {pt[0]: i for i, pt in enumerate(points, 1)}
+    # Boxes (left, right, top, bottom) no label may cover: every dot, then each
+    # label as it is placed.
+    taken = []
+    for _name, c, e, _r, t in points:
+        x, y, rad = px(c), py(e), radius(t)
+        taken.append((x - rad, x + rad, y - rad, y + rad))
+
+    def place(lx: float, y: float, rad: float, half: float, *, above: bool) -> float:
+        """The nearest free baseline above or below the dot, preferred side first."""
+        up = [v for k in range(12) if (v := y - rad - 10 - 14 * k) >= 11]
+        down = [v for k in range(12) if (v := y + rad + 12 + 14 * k) <= H - B - 4]
+        spots = up + down if above else down + up
+
+        def free(v: float) -> bool:
+            return all(
+                lx + half <= x0 or lx - half >= x1 or v + 3 <= y0 or v - 9 >= y1
+                for x0, x1, y0, y1 in taken
+            )
+
+        # ponytail: nearest free slot on the dot's own column; a pool so dense that
+        # none is left keeps the overlap, and the key below still names every dot.
+        v = next((v for v in spots if free(v)), spots[0])
+        taken.append((lx - half, lx + half, v - 9, v + 3))
+        return v
+
     dots, key_rows = [], []
     for name, c, e, r, t in points:
-        x, y = px(c), py(e)
-        rad = max(9.0, 5 + 9 * (t / tmax))
+        x, y, rad = px(c), py(e), radius(t)
         on_frontier = round(x) in fx
         fill = (
             "var(--clay)"
@@ -286,32 +313,30 @@ def _value_map_svg(points, champion: str, size_label: str = "average response le
             f"<text x='{x:.0f}' y='{y + 3.5:.0f}' font-size='10' font-weight='700' fill='#fff' "
             f"text-anchor='middle' pointer-events='none'>{rk}</text>"
         )
-        if rk > 3:
-            # Non-podium dots: name only, tucked under the dot (cost/ELO live
-            # in the key and the hover title). Clamped inside the frame.
-            # ponytail: no collision avoidance; stagger if crowded pools overlap.
-            nx = min(max(x, L + 60), W - R - 60)
-            dots.append(
-                f"<text x='{nx:.0f}' y='{y + rad + 12:.0f}' font-size='10' "
-                f"fill='var(--gray-500)' text-anchor='middle' pointer-events='none'>{_e(name)}</text>"
+        # Podium labels carry cost and ELO and sit above their dot; the rest are a
+        # bare name under it (their detail is in the key and the hover title).
+        podium = rk <= 3
+        detail = f"{_fmt_usd(c)} · ELO {e:.0f}" if podium else ""
+        half = 5.8 * len(f"{name} {detail}".strip()) / 2
+        lx = min(max(x, L + half), W - 5 - half)
+        ly = place(lx, y, rad, half, above=podium)
+        leader = ""
+        if (podium and abs(lx - x) > 4) or not -12 <= ly - (y - rad) <= 2 * rad + 14:
+            # The label had to move: tie it back to its dot.
+            y1, y2 = (ly + 3, y - rad - 1) if ly < y else (ly - 10, y + rad + 1)
+            leader = (
+                f"<line x1='{lx:.0f}' y1='{y1:.0f}' x2='{x:.0f}' y2='{y2:.0f}' "
+                f"stroke='var(--gray-500)' stroke-width='0.75' opacity='0.6'/>"
             )
-        else:
-            # Podium labels: centered over their own dot, staggered upward by
-            # rank, clamped inside the frame, with a leader line back to the
-            # dot whenever the label had to move. No ambiguity about ownership.
-            lx = min(max(x, L + 115), W - 120)
-            ly = y - rad - 10 - (rk - 1) * 15
-            leader = ""
-            if abs(lx - x) > 4 or (y - rad - ly) > 20:
-                leader = (
-                    f"<line x1='{lx:.0f}' y1='{ly + 3:.0f}' x2='{x:.0f}' y2='{y - rad - 1:.0f}' "
-                    f"stroke='var(--gray-500)' stroke-width='0.75' opacity='0.6'/>"
-                )
-            dots.append(
-                leader + f"<text x='{lx:.0f}' y='{ly:.0f}' font-size='11' font-weight='700' "
-                f"fill='var(--slate)' text-anchor='middle'>{_e(name)} "
-                f"<tspan fill='var(--gray-500)' font-weight='400'>{_fmt_usd(c)} &middot; ELO {e:.0f}</tspan></text>"
-            )
+        text = (
+            f"<text x='{lx:.0f}' y='{ly:.0f}' font-size='11' font-weight='700' "
+            f"fill='var(--slate)' text-anchor='middle'>{_e(name)} "
+            f"<tspan fill='var(--gray-500)' font-weight='400'>{_e(detail)}</tspan></text>"
+            if podium
+            else f"<text x='{lx:.0f}' y='{ly:.0f}' font-size='10' fill='var(--gray-500)' "
+            f"text-anchor='middle' pointer-events='none'>{_e(name)}</text>"
+        )
+        dots.append(leader + text)
         star = " &#9733;" if on_frontier else ""
         key_rows.append(
             f"<span style='white-space:nowrap'><b>{rk}</b> {_e(name)} "
